@@ -749,7 +749,7 @@
     }
 
     // =========================================================================
-    // DASHBOARD ADMIN (IMPOR WORD + EDIT SOAL + IMPOR EXCEL MASTER DATA)
+    // DASHBOARD ADMIN (IMPOR WORD + EDIT/HAPUS SEMUA DATA + IMPOR EXCEL)
     // =========================================================================
     function AdminDashboard({db, setDb, activeTab, setActiveTab}) {
       const [targetSubject, setTargetSubject] = useState(db.subjects[0]?.id || '');
@@ -757,18 +757,117 @@
       const [editingQ, setEditingQ] = useState(null);
       const [loadingDocx, setLoadingDocx] = useState(false);
 
+      // State Form & Edit Master Data
       const [newClass, setNewClass] = useState('');
+      const [editClassId, setEditClassId] = useState(null);
+
       const [newSubj, setNewSubj] = useState({name: '', class_id: db.classes[0]?.id || ''});
+      const [editSubjId, setEditSubjId] = useState(null);
+
       const [newStudent, setNewStudent] = useState({nis: '', full_name: '', class_id: db.classes[0]?.id || '', pin: '1234'});
+      const [editStudentId, setEditStudentId] = useState(null);
+
+      // --- HANDLER MASTER KELAS ---
+      const saveClass = () => {
+        const clean = newClass.trim();
+        if (!clean) return;
+        if (editClassId) {
+          setDb(p => ({...p, classes: p.classes.map(c => c.id === editClassId ? {...c, name: clean} : c)}));
+          setEditClassId(null);
+        } else {
+          setDb(p => ({...p, classes: [...p.classes, {id: 'c_' + Date.now(), name: clean}]}));
+        }
+        setNewClass('');
+      };
+
+      const deleteClass = (cls) => {
+        if (!confirm(`Hapus Kelas "${cls.name}"?\nPerhatian: Semua Mapel di kelas ini juga akan terhapus.`)) return;
+        setDb(p => ({
+          ...p,
+          classes: p.classes.filter(c => c.id !== cls.id),
+          subjects: p.subjects.filter(s => s.class_id !== cls.id),
+          students: p.students.map(st => st.class_id === cls.id ? {...st, class_id: null} : st)
+        }));
+      };
+
+      // --- HANDLER MASTER MAPEL ---
+      const saveSubject = () => {
+        const clean = newSubj.name.trim();
+        const cid = newSubj.class_id || db.classes[0]?.id || '';
+        if (!clean || !cid) return alert('Isi nama mapel dan pilih kelas!');
+        if (editSubjId) {
+          setDb(p => ({...p, subjects: p.subjects.map(s => s.id === editSubjId ? {...s, name: clean, class_id: cid} : s)}));
+          setEditSubjId(null);
+        } else {
+          setDb(p => ({
+            ...p,
+            subjects: [...p.subjects, {
+              id: 's_' + Date.now(),
+              code: clean.slice(0, 5).toUpperCase(),
+              name: clean,
+              class_id: cid,
+              color_theme: GRADIENTS[p.subjects.length % GRADIENTS.length],
+              icon: '📘'
+            }]
+          }));
+        }
+        setNewSubj({name: '', class_id: cid});
+      };
+
+      const deleteSubject = (subj) => {
+        if (!confirm(`Hapus Mapel "${subj.name}" beserta seluruh soalnya?`)) return;
+        setDb(p => ({
+          ...p,
+          subjects: p.subjects.filter(s => s.id !== subj.id),
+          questions: p.questions.filter(q => q.subject_id !== subj.id),
+          attempts: p.attempts.filter(a => a.subject_id !== subj.id)
+        }));
+      };
+
+      // --- HANDLER MASTER SISWA ---
+      const saveStudent = () => {
+        const nis = newStudent.nis.trim();
+        const full_name = newStudent.full_name.trim();
+        const cid = newStudent.class_id || db.classes[0]?.id || '';
+        const pin = newStudent.pin.trim() || '1234';
+        if (!nis || !full_name) return alert('NIS dan Nama Lengkap wajib diisi!');
+        if (editStudentId) {
+          setDb(p => ({
+            ...p,
+            students: p.students.map(st => st.id === editStudentId ? {...st, nis, full_name, class_id: cid, pin} : st)
+          }));
+          setEditStudentId(null);
+        } else {
+          setDb(p => ({
+            ...p,
+            students: [...p.students, {id: 'st_' + Date.now(), nis, full_name, class_id: cid, pin}]
+          }));
+        }
+        setNewStudent({nis: '', full_name: '', class_id: cid, pin: '1234'});
+      };
+
+      const deleteStudent = (st) => {
+        if (!confirm(`Hapus siswa "${st.full_name}" (NIS: ${st.nis})?`)) return;
+        setDb(p => ({
+          ...p,
+          students: p.students.filter(x => x.id !== st.id),
+          attempts: p.attempts.filter(a => a.student_id !== st.id)
+        }));
+      };
+
+      const deleteAllStudents = () => {
+        if (db.students.length === 0) return;
+        if (!confirm(`⚠️ PERINGATAN!\nYakin ingin menghapus SEMUA (${db.students.length}) data siswa beserta riwayat nilainya?`)) return;
+        if (!confirm('Konfirmasi terakhir: Data siswa yang dihapus tidak dapat dikembalikan. Lanjutkan?')) return;
+        setDb(p => ({...p, students: [], attempts: []}));
+        setEditStudentId(null);
+      };
 
       // Download Template Excel Master Data (3 Sheet: Kelas, Mapel, Siswa)
       const downloadMasterTemplate = () => {
         const wb = window.XLSX.utils.book_new();
-
         const wsKelas = window.XLSX.utils.json_to_sheet([
-          {Nama_Kelas: 'X TEI'},
-          {Nama_Kelas: 'XI TEI'},
-          {Nama_Kelas: 'XII TEI'}
+          {Nama_Kelas: 'X TEI'}, {Nama_Kelas: 'XI TEI'}, {Nama_Kelas: 'XII TEI'}
         ]);
         const wsMapel = window.XLSX.utils.json_to_sheet([
           {Kode_Mapel: 'DTEI', Nama_Mapel: 'Dasar-dasar TEI', Nama_Kelas: 'X TEI', Ikon: '⚡'},
@@ -780,25 +879,22 @@
           {NIS: '1002', Nama_Lengkap: 'Budi Santoso', Nama_Kelas: 'XI TEI', PIN: '1234'},
           {NIS: '1003', Nama_Lengkap: 'Citra Lestari', Nama_Kelas: 'X TEI', PIN: '1234'}
         ]);
-
         window.XLSX.utils.book_append_sheet(wb, wsKelas, 'Kelas');
         window.XLSX.utils.book_append_sheet(wb, wsMapel, 'Mapel');
         window.XLSX.utils.book_append_sheet(wb, wsSiswa, 'Siswa');
         window.XLSX.writeFile(wb, 'Template_Master_Data_EduPlay.xlsx');
       };
 
-      // Impor Massal Excel ke Master Data (Kelas, Mapel, Siswa)
+      // Impor Massal Excel ke Master Data
       const handleImportMasterExcel = async (e) => {
         const file = e.target.files[0];
         if (!file) return;
         try {
           const data = await file.arrayBuffer();
           const wb = window.XLSX.read(data, {type: 'array'});
-
           const nextClasses = [...db.classes];
           const nextSubjects = [...db.subjects];
           const nextStudents = [...db.students];
-
           let addedClass = 0, addedSubj = 0, addedStudent = 0;
 
           const findSheet = (targetName) => {
@@ -818,13 +914,11 @@
             return cls.id;
           };
 
-          // 1. Proses Sheet "Kelas"
           findSheet('Kelas').forEach(row => {
             const namaKelas = row.Nama_Kelas || row.Kelas || row.name;
             if (namaKelas) ensureClassId(namaKelas);
           });
 
-          // 2. Proses Sheet "Mapel"
           findSheet('Mapel').forEach(row => {
             const namaMapel = String(row.Nama_Mapel || row.Mapel || '').trim();
             const namaKelas = row.Nama_Kelas || row.Kelas;
@@ -844,7 +938,6 @@
             }
           });
 
-          // 3. Proses Sheet "Siswa" (atau sheet pertama jika hanya 1 sheet)
           let siswaRows = findSheet('Siswa');
           if (siswaRows.length === 0 && wb.SheetNames.length === 1) {
             siswaRows = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval: ''});
@@ -856,7 +949,6 @@
             const namaKelas = row.Nama_Kelas || row.Kelas || '';
             const pin = String(row.PIN || row.pin || '1234').trim();
             if (!nis || !nama) return;
-
             const classId = ensureClassId(namaKelas);
             const existingIdx = nextStudents.findIndex(st => String(st.nis).trim() === nis);
             if (existingIdx > -1) {
@@ -864,22 +956,13 @@
             } else {
               nextStudents.push({
                 id: 'st_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-                nis,
-                full_name: nama,
-                class_id: classId,
-                pin
+                nis, full_name: nama, class_id: classId, pin
               });
             }
             addedStudent++;
           });
 
-          setDb(prev => ({
-            ...prev,
-            classes: nextClasses,
-            subjects: nextSubjects,
-            students: nextStudents
-          }));
-
+          setDb(prev => ({...prev, classes: nextClasses, subjects: nextSubjects, students: nextStudents}));
           alert(`Impor Excel Berhasil!\n• Kelas baru: ${addedClass}\n• Mapel baru: ${addedSubj}\n• Siswa diproses: ${addedStudent}`);
         } catch (err) {
           alert('Gagal membaca file Excel: ' + err.message);
@@ -925,6 +1008,12 @@
         }));
         alert(`Sukses! ${mapped.length} soal beserta gambarnya berhasil disimpan ke Bank Soal.`);
         setPreviewQs([]);
+      };
+
+      const deleteAllQuestionsForSubject = () => {
+        if (currentQuestions.length === 0) return;
+        if (!confirm(`Hapus SEMUA (${currentQuestions.length}) soal pada mata pelajaran ini?`)) return;
+        setDb(p => ({...p, questions: p.questions.filter(q => q.subject_id !== targetSubject)}));
       };
 
       return (
@@ -978,7 +1067,14 @@
               </div>
 
               <div className="bg-white rounded-3xl shadow-lg p-6 space-y-4">
-                <h3 className="text-lg font-bold text-indigo-950">📚 Daftar Bank Soal ({currentQuestions.length} Butir)</h3>
+                <div className="flex flex-wrap justify-between items-center gap-2">
+                  <h3 className="text-lg font-bold text-indigo-950">📚 Daftar Bank Soal ({currentQuestions.length} Butir)</h3>
+                  {currentQuestions.length > 0 && (
+                    <button onClick={deleteAllQuestionsForSubject} className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold btn-3d">
+                      🗑️ Hapus Semua Soal Mapel Ini
+                    </button>
+                  )}
+                </div>
                 {currentQuestions.length === 0 ? (
                   <p className="text-sm text-slate-400 text-center py-8">Belum ada soal untuk mapel ini.</p>
                 ) : (
@@ -1016,10 +1112,7 @@
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 shrink-0">
-                  <button
-                    onClick={downloadMasterTemplate}
-                    className="px-4 py-2.5 rounded-2xl bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-xs font-bold btn-3d"
-                  >
+                  <button onClick={downloadMasterTemplate} className="px-4 py-2.5 rounded-2xl bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-xs font-bold btn-3d">
                     ⬇️ Download Template
                   </button>
                   <label className="px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold btn-3d cursor-pointer">
@@ -1030,41 +1123,110 @@
               </div>
 
               <div className="grid md:grid-cols-3 gap-5">
+                {/* MASTER KELAS */}
                 <div className="bg-white rounded-3xl shadow-lg p-5 space-y-3">
-                  <h3 className="font-bold text-indigo-950">🏫 Master Kelas</h3>
-                  <div className="flex gap-2">
+                  <h3 className="font-bold text-indigo-950">🏫 Master Kelas ({db.classes.length})</h3>
+                  <div className="flex gap-1.5">
                     <input value={newClass} onChange={e => setNewClass(e.target.value)} placeholder="cth: XII TEI" className="flex-1 px-3 py-2 rounded-xl border text-xs" />
-                    <button onClick={() => {if (!newClass) return; setDb(p => ({...p, classes: [...p.classes, {id: 'c_' + Date.now(), name: newClass}]})); setNewClass('');}} className="px-3 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs">+</button>
+                    <button onClick={saveClass} className="px-3 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs">
+                      {editClassId ? '💾' : '+'}
+                    </button>
+                    {editClassId && (
+                      <button onClick={() => {setEditClassId(null); setNewClass('');}} className="px-2.5 py-2 rounded-xl bg-slate-200 text-slate-600 font-bold text-xs">✕</button>
+                    )}
                   </div>
-                  <ul className="space-y-1.5 text-xs">{db.classes.map(c => <li key={c.id} className="p-2 rounded-xl bg-slate-50 font-bold">{c.name}</li>)}</ul>
+                  <ul className="space-y-1.5 text-xs max-h-72 overflow-y-auto pr-1">
+                    {db.classes.map(c => (
+                      <li key={c.id} className="p-2.5 rounded-xl bg-slate-50 font-bold flex items-center justify-between gap-2">
+                        <span className="truncate">{c.name}</span>
+                        <div className="flex gap-1 shrink-0">
+                          <button onClick={() => {setEditClassId(c.id); setNewClass(c.name);}} className="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 hover:bg-amber-200" title="Edit">✏️</button>
+                          <button onClick={() => deleteClass(c)} className="px-2 py-1 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200" title="Hapus">🗑️</button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
 
+                {/* MASTER MAPEL */}
                 <div className="bg-white rounded-3xl shadow-lg p-5 space-y-3">
-                  <h3 className="font-bold text-indigo-950">📚 Master Mapel</h3>
+                  <h3 className="font-bold text-indigo-950">📚 Master Mapel ({db.subjects.length})</h3>
                   <div className="space-y-2">
                     <input value={newSubj.name} onChange={e => setNewSubj({...newSubj, name: e.target.value})} placeholder="Nama Mapel" className="w-full px-3 py-2 rounded-xl border text-xs" />
                     <select value={newSubj.class_id} onChange={e => setNewSubj({...newSubj, class_id: e.target.value})} className="w-full px-3 py-2 rounded-xl border text-xs">
                       {db.classes.map(c => <option key={c.id} value={c.id}>Kelas {c.name}</option>)}
                     </select>
-                    <button onClick={() => {if (!newSubj.name) return; setDb(p => ({...p, subjects: [...p.subjects, {id: 's_' + Date.now(), ...newSubj, color_theme: GRADIENTS[p.subjects.length % GRADIENTS.length], icon: '📘'}]})); setNewSubj({...newSubj, name: ''});}} className="w-full py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs">Tambah Mapel</button>
+                    <div className="flex gap-2">
+                      <button onClick={saveSubject} className="flex-1 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs">
+                        {editSubjId ? 'Simpan Perubahan 💾' : 'Tambah Mapel'}
+                      </button>
+                      {editSubjId && (
+                        <button onClick={() => {setEditSubjId(null); setNewSubj({name: '', class_id: db.classes[0]?.id || ''});}} className="px-3 py-2 rounded-xl bg-slate-200 text-slate-600 font-bold text-xs">Batal</button>
+                      )}
+                    </div>
                   </div>
-                  <ul className="space-y-1.5 text-xs">{db.subjects.map(s => <li key={s.id} className="p-2 rounded-xl bg-slate-50 font-semibold">{s.name}</li>)}</ul>
+                  <ul className="space-y-1.5 text-xs max-h-72 overflow-y-auto pr-1">
+                    {db.subjects.map(s => {
+                      const c = db.classes.find(x => x.id === s.class_id);
+                      return (
+                        <li key={s.id} className="p-2.5 rounded-xl bg-slate-50 font-semibold flex items-center justify-between gap-2">
+                          <div className="truncate">
+                            <div>{s.name}</div>
+                            <div className="text-[10px] text-indigo-600">{c?.name || '-'}</div>
+                          </div>
+                          <div className="flex gap-1 shrink-0">
+                            <button onClick={() => {setEditSubjId(s.id); setNewSubj({name: s.name, class_id: s.class_id});}} className="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 hover:bg-amber-200" title="Edit">✏️</button>
+                            <button onClick={() => deleteSubject(s)} className="px-2 py-1 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200" title="Hapus">🗑️</button>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
 
+                {/* MASTER SISWA */}
                 <div className="bg-white rounded-3xl shadow-lg p-5 space-y-3">
-                  <h3 className="font-bold text-indigo-950">👨‍🎓 Master Siswa</h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-bold text-indigo-950">👨‍🎓 Master Siswa ({db.students.length})</h3>
+                    {db.students.length > 0 && (
+                      <button onClick={deleteAllStudents} className="px-2.5 py-1 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-[11px] font-bold btn-3d">
+                        🗑️ Hapus Semua
+                      </button>
+                    )}
+                  </div>
                   <div className="space-y-2">
-                    <input value={newStudent.nis} onChange={e => setNewStudent({...newStudent, nis: e.target.value})} placeholder="NIS" className="w-full px-3 py-2 rounded-xl border text-xs" />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input value={newStudent.nis} onChange={e => setNewStudent({...newStudent, nis: e.target.value})} placeholder="NIS" className="w-full px-3 py-2 rounded-xl border text-xs" />
+                      <input value={newStudent.pin} onChange={e => setNewStudent({...newStudent, pin: e.target.value})} placeholder="PIN (1234)" className="w-full px-3 py-2 rounded-xl border text-xs" />
+                    </div>
                     <input value={newStudent.full_name} onChange={e => setNewStudent({...newStudent, full_name: e.target.value})} placeholder="Nama Lengkap" className="w-full px-3 py-2 rounded-xl border text-xs" />
                     <select value={newStudent.class_id} onChange={e => setNewStudent({...newStudent, class_id: e.target.value})} className="w-full px-3 py-2 rounded-xl border text-xs font-semibold">
                       {db.classes.map(c => <option key={c.id} value={c.id}>Kelas {c.name}</option>)}
                     </select>
-                    <button onClick={() => {if (!newStudent.nis || !newStudent.full_name) return; setDb(p => ({...p, students: [...p.students, {id: 'st_' + Date.now(), ...newStudent}]})); setNewStudent({...newStudent, nis: '', full_name: ''});}} className="w-full py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs">Tambah Siswa</button>
+                    <div className="flex gap-2">
+                      <button onClick={saveStudent} className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs">
+                        {editStudentId ? 'Simpan Perubahan 💾' : 'Tambah Siswa'}
+                      </button>
+                      {editStudentId && (
+                        <button onClick={() => {setEditStudentId(null); setNewStudent({nis: '', full_name: '', class_id: db.classes[0]?.id || '', pin: '1234'});}} className="px-3 py-2 rounded-xl bg-slate-200 text-slate-600 font-bold text-xs">Batal</button>
+                      )}
+                    </div>
                   </div>
-                  <ul className="space-y-1.5 text-xs">
+                  <ul className="space-y-1.5 text-xs max-h-72 overflow-y-auto pr-1">
                     {db.students.map(st => {
                       const c = db.classes.find(x => x.id === st.class_id);
-                      return <li key={st.id} className="p-2 rounded-xl bg-slate-50 font-semibold flex justify-between"><span>{st.nis} — {st.full_name}</span><span className="text-indigo-600">{c?.name}</span></li>;
+                      return (
+                        <li key={st.id} className="p-2.5 rounded-xl bg-slate-50 font-semibold flex items-center justify-between gap-2">
+                          <div className="truncate">
+                            <div>{st.nis} — {st.full_name}</div>
+                            <div className="text-[10px] text-indigo-600">{c?.name || 'Tanpa Kelas'} • PIN: {st.pin}</div>
+                          </div>
+                          <div className="flex gap-1 shrink-0">
+                            <button onClick={() => {setEditStudentId(st.id); setNewStudent({nis: st.nis, full_name: st.full_name, class_id: st.class_id || '', pin: st.pin || '1234'});}} className="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 hover:bg-amber-200" title="Edit">✏️</button>
+                            <button onClick={() => deleteStudent(st)} className="px-2 py-1 rounded-lg bg-rose-100 text-rose-700 hover:bg-rose-200" title="Hapus">🗑️</button>
+                          </div>
+                        </li>
+                      );
                     })}
                   </ul>
                 </div>
