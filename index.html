@@ -102,7 +102,7 @@
     const {useState, useEffect, useMemo} = React;
 
     // =========================================================================
-    // KONFIGURASI SUPABASE (TEMPELKAN URL & ANON KEY ANDA DI SINI)
+    // KONFIGURASI SUPABASE
     // =========================================================================
     const SUPABASE_URL = "https://jxaciskydejvqtfftypi.supabase.co";
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp4YWNpc2t5ZGVqdnF0ZmZ0eXBpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwMTU0NzEsImV4cCI6MjExMTU5MTQ3MX0.-oyyj4xGTduNCMdLrdltT74nJ_3NaAokVmNGCJ4wWzQ";
@@ -228,7 +228,6 @@
           return;
         }
 
-        // Deteksi awal nomor soal: "1. Pertanyaan..."
         const numMatch = text.match(/^(\d+)\.\s+(.+)/s);
         if (numMatch && !/^Tipe\s*:/i.test(text) && !/^Kunci\s*:/i.test(text)) {
           pushCurrent();
@@ -245,14 +244,12 @@
 
         if (!current) return;
 
-        // Deteksi Tipe Soal
         const tipeMatch = text.match(/^Tipe\s*:\s*([A-Z_]+)/i);
         if (tipeMatch) {
           current.type = tipeMatch[1].toUpperCase();
           return;
         }
 
-        // Deteksi Kunci Jawaban
         const kunciMatch = text.match(/^Kunci\s*:\s*(.+)/i);
         if (kunciMatch) {
           const rawKey = kunciMatch[1].trim();
@@ -271,7 +268,6 @@
           return;
         }
 
-        // Deteksi Opsi A. / B. / C. / D. / E.
         const optMatch = text.match(/^([A-E])\.\s+(.+)/is);
         if (optMatch && !hasImg) {
           const label = optMatch[1].toUpperCase();
@@ -285,7 +281,6 @@
           return;
         }
 
-        // Tangkap gambar (<img>) atau paragraf tambahan soal
         if (hasImg || current.options.length === 0) {
           current.questionParts.push(`<div class="my-2">${innerHTML}</div>`);
         }
@@ -294,33 +289,6 @@
       pushCurrent();
       return questions;
     }
-
-    // =========================================================================
-    // DATA AWAL
-    // =========================================================================
-    const DEFAULT_DATA = {
-      classes: [
-        {id: 'c1', name: 'X TEI'},
-        {id: 'c2', name: 'XI TEI'}
-      ],
-      subjects: [
-        {id: 's1', code: 'DTEI', name: 'Dasar-dasar TEI', class_id: 'c1', color_theme: GRADIENTS[0], icon: '⚡'},
-        {id: 's2', code: 'INF', name: 'Informatika', class_id: 'c1', color_theme: GRADIENTS[1], icon: '💻'},
-        {id: 's3', code: 'KKA', name: 'Koding & KA (KKA)', class_id: 'c1', color_theme: GRADIENTS[2], icon: '🤖'},
-        {id: 's4', code: 'KK-TEI', name: 'Konsentrasi Keahlian TEI', class_id: 'c2', color_theme: GRADIENTS[3], icon: '🔌'}
-      ],
-      students: [
-        {id: 'st1', nis: '1001', full_name: 'Andi Pratama', class_id: 'c1', pin: '1234'},
-        {id: 'st2', nis: '1002', full_name: 'Budi Santoso', class_id: 'c2', pin: '1234'},
-        {id: 'st3', nis: '1003', full_name: 'Citra Lestari', class_id: 'c1', pin: '1234'}
-      ],
-      questions: [],
-      attempts: [
-        {id: 'a1', student_id: 'st1', subject_id: 's1', score: 65, correct_count: 13, total_questions: 20, created_at: new Date(Date.now() - 86400000).toISOString()},
-        {id: 'a2', student_id: 'st1', subject_id: 's1', score: 95, correct_count: 19, total_questions: 20, created_at: new Date().toISOString()},
-        {id: 'a3', student_id: 'st3', subject_id: 's1', score: 82, correct_count: 16, total_questions: 20, created_at: new Date().toISOString()}
-      ]
-    };
 
     // =========================================================================
     // APP UTAMA
@@ -332,7 +300,6 @@
       const [activeTab, setActiveTab] = useState('home');
       const [activeQuizSubject, setActiveQuizSubject] = useState(null);
 
-      // Load awal dari Supabase
       useEffect(() => {
         loadAllFromSupabase().then(data => setDb(data)).catch(err => {
           alert('Gagal terhubung ke Supabase. Periksa URL & Anon Key Anda!');
@@ -340,7 +307,6 @@
         });
       }, []);
 
-      // Wrapper setDb agar setiap perubahan langsung tersimpan ke Supabase
       const updateDb = (updater) => {
         setDb(prev => {
           const next = typeof updater === 'function' ? updater(prev) : updater;
@@ -783,7 +749,7 @@
     }
 
     // =========================================================================
-    // DASHBOARD ADMIN (IMPOR WORD TABEL+GAMBAR + EDIT SOAL + MASTER DATA)
+    // DASHBOARD ADMIN (IMPOR WORD + EDIT SOAL + IMPOR EXCEL MASTER DATA)
     // =========================================================================
     function AdminDashboard({db, setDb, activeTab, setActiveTab}) {
       const [targetSubject, setTargetSubject] = useState(db.subjects[0]?.id || '');
@@ -794,6 +760,133 @@
       const [newClass, setNewClass] = useState('');
       const [newSubj, setNewSubj] = useState({name: '', class_id: db.classes[0]?.id || ''});
       const [newStudent, setNewStudent] = useState({nis: '', full_name: '', class_id: db.classes[0]?.id || '', pin: '1234'});
+
+      // Download Template Excel Master Data (3 Sheet: Kelas, Mapel, Siswa)
+      const downloadMasterTemplate = () => {
+        const wb = window.XLSX.utils.book_new();
+
+        const wsKelas = window.XLSX.utils.json_to_sheet([
+          {Nama_Kelas: 'X TEI'},
+          {Nama_Kelas: 'XI TEI'},
+          {Nama_Kelas: 'XII TEI'}
+        ]);
+        const wsMapel = window.XLSX.utils.json_to_sheet([
+          {Kode_Mapel: 'DTEI', Nama_Mapel: 'Dasar-dasar TEI', Nama_Kelas: 'X TEI', Ikon: '⚡'},
+          {Kode_Mapel: 'INF', Nama_Mapel: 'Informatika', Nama_Kelas: 'X TEI', Ikon: '💻'},
+          {Kode_Mapel: 'KK-TEI', Nama_Mapel: 'Konsentrasi Keahlian TEI', Nama_Kelas: 'XI TEI', Ikon: '🔌'}
+        ]);
+        const wsSiswa = window.XLSX.utils.json_to_sheet([
+          {NIS: '1001', Nama_Lengkap: 'Andi Pratama', Nama_Kelas: 'X TEI', PIN: '1234'},
+          {NIS: '1002', Nama_Lengkap: 'Budi Santoso', Nama_Kelas: 'XI TEI', PIN: '1234'},
+          {NIS: '1003', Nama_Lengkap: 'Citra Lestari', Nama_Kelas: 'X TEI', PIN: '1234'}
+        ]);
+
+        window.XLSX.utils.book_append_sheet(wb, wsKelas, 'Kelas');
+        window.XLSX.utils.book_append_sheet(wb, wsMapel, 'Mapel');
+        window.XLSX.utils.book_append_sheet(wb, wsSiswa, 'Siswa');
+        window.XLSX.writeFile(wb, 'Template_Master_Data_EduPlay.xlsx');
+      };
+
+      // Impor Massal Excel ke Master Data (Kelas, Mapel, Siswa)
+      const handleImportMasterExcel = async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        try {
+          const data = await file.arrayBuffer();
+          const wb = window.XLSX.read(data, {type: 'array'});
+
+          const nextClasses = [...db.classes];
+          const nextSubjects = [...db.subjects];
+          const nextStudents = [...db.students];
+
+          let addedClass = 0, addedSubj = 0, addedStudent = 0;
+
+          const findSheet = (targetName) => {
+            const found = wb.SheetNames.find(n => n.trim().toLowerCase() === targetName.toLowerCase());
+            return found ? window.XLSX.utils.sheet_to_json(wb.Sheets[found], {defval: ''}) : [];
+          };
+
+          const ensureClassId = (className) => {
+            const clean = String(className || '').trim();
+            if (!clean) return null;
+            let cls = nextClasses.find(c => c.name.trim().toLowerCase() === clean.toLowerCase());
+            if (!cls) {
+              cls = {id: 'c_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), name: clean};
+              nextClasses.push(cls);
+              addedClass++;
+            }
+            return cls.id;
+          };
+
+          // 1. Proses Sheet "Kelas"
+          findSheet('Kelas').forEach(row => {
+            const namaKelas = row.Nama_Kelas || row.Kelas || row.name;
+            if (namaKelas) ensureClassId(namaKelas);
+          });
+
+          // 2. Proses Sheet "Mapel"
+          findSheet('Mapel').forEach(row => {
+            const namaMapel = String(row.Nama_Mapel || row.Mapel || '').trim();
+            const namaKelas = row.Nama_Kelas || row.Kelas;
+            if (!namaMapel || !namaKelas) return;
+            const classId = ensureClassId(namaKelas);
+            const exists = nextSubjects.find(s => s.name.trim().toLowerCase() === namaMapel.toLowerCase() && s.class_id === classId);
+            if (!exists) {
+              nextSubjects.push({
+                id: 's_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                code: String(row.Kode_Mapel || namaMapel.slice(0, 5).toUpperCase()).trim(),
+                name: namaMapel,
+                class_id: classId,
+                color_theme: GRADIENTS[nextSubjects.length % GRADIENTS.length],
+                icon: String(row.Ikon || '📘').trim()
+              });
+              addedSubj++;
+            }
+          });
+
+          // 3. Proses Sheet "Siswa" (atau sheet pertama jika hanya 1 sheet)
+          let siswaRows = findSheet('Siswa');
+          if (siswaRows.length === 0 && wb.SheetNames.length === 1) {
+            siswaRows = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval: ''});
+          }
+
+          siswaRows.forEach(row => {
+            const nis = String(row.NIS || row.nis || '').trim();
+            const nama = String(row.Nama_Lengkap || row.Nama || row.full_name || '').trim();
+            const namaKelas = row.Nama_Kelas || row.Kelas || '';
+            const pin = String(row.PIN || row.pin || '1234').trim();
+            if (!nis || !nama) return;
+
+            const classId = ensureClassId(namaKelas);
+            const existingIdx = nextStudents.findIndex(st => String(st.nis).trim() === nis);
+            if (existingIdx > -1) {
+              nextStudents[existingIdx] = {...nextStudents[existingIdx], full_name: nama, class_id: classId || nextStudents[existingIdx].class_id, pin};
+            } else {
+              nextStudents.push({
+                id: 'st_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                nis,
+                full_name: nama,
+                class_id: classId,
+                pin
+              });
+            }
+            addedStudent++;
+          });
+
+          setDb(prev => ({
+            ...prev,
+            classes: nextClasses,
+            subjects: nextSubjects,
+            students: nextStudents
+          }));
+
+          alert(`Impor Excel Berhasil!\n• Kelas baru: ${addedClass}\n• Mapel baru: ${addedSubj}\n• Siswa diproses: ${addedStudent}`);
+        } catch (err) {
+          alert('Gagal membaca file Excel: ' + err.message);
+        } finally {
+          e.target.value = '';
+        }
+      };
 
       const currentQuestions = db.questions
         .filter(q => q.subject_id === targetSubject)
@@ -913,44 +1006,68 @@
           )}
 
           {activeTab === 'master' && (
-            <div className="grid md:grid-cols-3 gap-5">
-              <div className="bg-white rounded-3xl shadow-lg p-5 space-y-3">
-                <h3 className="font-bold text-indigo-950">🏫 Master Kelas</h3>
-                <div className="flex gap-2">
-                  <input value={newClass} onChange={e => setNewClass(e.target.value)} placeholder="cth: XII TEI" className="flex-1 px-3 py-2 rounded-xl border text-xs" />
-                  <button onClick={() => {if (!newClass) return; setDb(p => ({...p, classes: [...p.classes, {id: 'c_' + Date.now(), name: newClass}]})); setNewClass('');}} className="px-3 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs">+</button>
+            <div className="space-y-5">
+              {/* Banner Impor & Download Template Excel */}
+              <div className="bg-white rounded-3xl shadow-lg p-5 border-2 border-emerald-100 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-base font-bold text-indigo-950">📗 Impor Massal Data Master dari Excel (.xlsx)</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Isi 1 file Excel untuk sekaligus mengimpor <b>Kelas, Mapel, dan Siswa</b> (otomatis sinkron ke Supabase).
+                  </p>
                 </div>
-                <ul className="space-y-1.5 text-xs">{db.classes.map(c => <li key={c.id} className="p-2 rounded-xl bg-slate-50 font-bold">{c.name}</li>)}</ul>
+                <div className="flex flex-wrap gap-2 shrink-0">
+                  <button
+                    onClick={downloadMasterTemplate}
+                    className="px-4 py-2.5 rounded-2xl bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-xs font-bold btn-3d"
+                  >
+                    ⬇️ Download Template
+                  </button>
+                  <label className="px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold btn-3d cursor-pointer">
+                    📤 Upload File Excel
+                    <input type="file" accept=".xlsx,.xls" onChange={handleImportMasterExcel} className="hidden" />
+                  </label>
+                </div>
               </div>
 
-              <div className="bg-white rounded-3xl shadow-lg p-5 space-y-3">
-                <h3 className="font-bold text-indigo-950">📚 Master Mapel</h3>
-                <div className="space-y-2">
-                  <input value={newSubj.name} onChange={e => setNewSubj({...newSubj, name: e.target.value})} placeholder="Nama Mapel" className="w-full px-3 py-2 rounded-xl border text-xs" />
-                  <select value={newSubj.class_id} onChange={e => setNewSubj({...newSubj, class_id: e.target.value})} className="w-full px-3 py-2 rounded-xl border text-xs">
-                    {db.classes.map(c => <option key={c.id} value={c.id}>Kelas {c.name}</option>)}
-                  </select>
-                  <button onClick={() => {if (!newSubj.name) return; setDb(p => ({...p, subjects: [...p.subjects, {id: 's_' + Date.now(), ...newSubj, color_theme: GRADIENTS[p.subjects.length % GRADIENTS.length], icon: '📘'}]})); setNewSubj({...newSubj, name: ''});}} className="w-full py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs">Tambah Mapel</button>
+              <div className="grid md:grid-cols-3 gap-5">
+                <div className="bg-white rounded-3xl shadow-lg p-5 space-y-3">
+                  <h3 className="font-bold text-indigo-950">🏫 Master Kelas</h3>
+                  <div className="flex gap-2">
+                    <input value={newClass} onChange={e => setNewClass(e.target.value)} placeholder="cth: XII TEI" className="flex-1 px-3 py-2 rounded-xl border text-xs" />
+                    <button onClick={() => {if (!newClass) return; setDb(p => ({...p, classes: [...p.classes, {id: 'c_' + Date.now(), name: newClass}]})); setNewClass('');}} className="px-3 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs">+</button>
+                  </div>
+                  <ul className="space-y-1.5 text-xs">{db.classes.map(c => <li key={c.id} className="p-2 rounded-xl bg-slate-50 font-bold">{c.name}</li>)}</ul>
                 </div>
-                <ul className="space-y-1.5 text-xs">{db.subjects.map(s => <li key={s.id} className="p-2 rounded-xl bg-slate-50 font-semibold">{s.name}</li>)}</ul>
-              </div>
 
-              <div className="bg-white rounded-3xl shadow-lg p-5 space-y-3">
-                <h3 className="font-bold text-indigo-950">👨‍🎓 Master Siswa</h3>
-                <div className="space-y-2">
-                  <input value={newStudent.nis} onChange={e => setNewStudent({...newStudent, nis: e.target.value})} placeholder="NIS" className="w-full px-3 py-2 rounded-xl border text-xs" />
-                  <input value={newStudent.full_name} onChange={e => setNewStudent({...newStudent, full_name: e.target.value})} placeholder="Nama Lengkap" className="w-full px-3 py-2 rounded-xl border text-xs" />
-                  <select value={newStudent.class_id} onChange={e => setNewStudent({...newStudent, class_id: e.target.value})} className="w-full px-3 py-2 rounded-xl border text-xs font-semibold">
-                    {db.classes.map(c => <option key={c.id} value={c.id}>Kelas {c.name}</option>)}
-                  </select>
-                  <button onClick={() => {if (!newStudent.nis || !newStudent.full_name) return; setDb(p => ({...p, students: [...p.students, {id: 'st_' + Date.now(), ...newStudent}]})); setNewStudent({...newStudent, nis: '', full_name: ''});}} className="w-full py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs">Tambah Siswa</button>
+                <div className="bg-white rounded-3xl shadow-lg p-5 space-y-3">
+                  <h3 className="font-bold text-indigo-950">📚 Master Mapel</h3>
+                  <div className="space-y-2">
+                    <input value={newSubj.name} onChange={e => setNewSubj({...newSubj, name: e.target.value})} placeholder="Nama Mapel" className="w-full px-3 py-2 rounded-xl border text-xs" />
+                    <select value={newSubj.class_id} onChange={e => setNewSubj({...newSubj, class_id: e.target.value})} className="w-full px-3 py-2 rounded-xl border text-xs">
+                      {db.classes.map(c => <option key={c.id} value={c.id}>Kelas {c.name}</option>)}
+                    </select>
+                    <button onClick={() => {if (!newSubj.name) return; setDb(p => ({...p, subjects: [...p.subjects, {id: 's_' + Date.now(), ...newSubj, color_theme: GRADIENTS[p.subjects.length % GRADIENTS.length], icon: '📘'}]})); setNewSubj({...newSubj, name: ''});}} className="w-full py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs">Tambah Mapel</button>
+                  </div>
+                  <ul className="space-y-1.5 text-xs">{db.subjects.map(s => <li key={s.id} className="p-2 rounded-xl bg-slate-50 font-semibold">{s.name}</li>)}</ul>
                 </div>
-                <ul className="space-y-1.5 text-xs">
-                  {db.students.map(st => {
-                    const c = db.classes.find(x => x.id === st.class_id);
-                    return <li key={st.id} className="p-2 rounded-xl bg-slate-50 font-semibold flex justify-between"><span>{st.nis} — {st.full_name}</span><span className="text-indigo-600">{c?.name}</span></li>;
-                  })}
-                </ul>
+
+                <div className="bg-white rounded-3xl shadow-lg p-5 space-y-3">
+                  <h3 className="font-bold text-indigo-950">👨‍🎓 Master Siswa</h3>
+                  <div className="space-y-2">
+                    <input value={newStudent.nis} onChange={e => setNewStudent({...newStudent, nis: e.target.value})} placeholder="NIS" className="w-full px-3 py-2 rounded-xl border text-xs" />
+                    <input value={newStudent.full_name} onChange={e => setNewStudent({...newStudent, full_name: e.target.value})} placeholder="Nama Lengkap" className="w-full px-3 py-2 rounded-xl border text-xs" />
+                    <select value={newStudent.class_id} onChange={e => setNewStudent({...newStudent, class_id: e.target.value})} className="w-full px-3 py-2 rounded-xl border text-xs font-semibold">
+                      {db.classes.map(c => <option key={c.id} value={c.id}>Kelas {c.name}</option>)}
+                    </select>
+                    <button onClick={() => {if (!newStudent.nis || !newStudent.full_name) return; setDb(p => ({...p, students: [...p.students, {id: 'st_' + Date.now(), ...newStudent}]})); setNewStudent({...newStudent, nis: '', full_name: ''});}} className="w-full py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs">Tambah Siswa</button>
+                  </div>
+                  <ul className="space-y-1.5 text-xs">
+                    {db.students.map(st => {
+                      const c = db.classes.find(x => x.id === st.class_id);
+                      return <li key={st.id} className="p-2 rounded-xl bg-slate-50 font-semibold flex justify-between"><span>{st.nis} — {st.full_name}</span><span className="text-indigo-600">{c?.name}</span></li>;
+                    })}
+                  </ul>
+                </div>
               </div>
             </div>
           )}
