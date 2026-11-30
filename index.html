@@ -149,8 +149,13 @@
             }
           }
 
-          // 2. Simpan/Update data per 100 baris agar aman untuk ratusan siswa
-          const rows = nextDb[key];
+          // 2. Pastikan semua baris punya created_at agar tidak ditolak Supabase
+          const nowIso = new Date().toISOString();
+          const rows = nextDb[key].map(r => ({
+            ...r,
+            created_at: r.created_at || nowIso
+          }));
+
           const BATCH_SIZE = 100;
           for (let i = 0; i < rows.length; i += BATCH_SIZE) {
             const chunk = rows.slice(i, i + BATCH_SIZE);
@@ -159,7 +164,7 @@
               .upsert(chunk, {onConflict: conflict});
 
             if (upErr) {
-              alert(`❌ Gagal menyimpan ke Supabase (tabel ${table}):\n${upErr.message}\n\nTips: Pastikan tidak ada NIS ganda atau kolom kosong di Excel.`);
+              alert(`❌ Gagal menyimpan ke Supabase (tabel ${table}):\n${upErr.message}`);
               console.error(`Supabase error (${table}):`, upErr);
               return;
             }
