@@ -127,25 +127,46 @@
 
     async function syncAllToSupabase(prevDb, nextDb) {
       const tables = [
-        {key: 'classes', table: 'classes'},
-        {key: 'subjects', table: 'subjects'},
-        {key: 'students', table: 'students'},
-        {key: 'questions', table: 'questions'},
-        {key: 'attempts', table: 'practice_attempts'}
+        {key: 'classes', table: 'classes', conflict: 'id'},
+        {key: 'subjects', table: 'subjects', conflict: 'id'},
+        {key: 'students', table: 'students', conflict: 'id'},
+        {key: 'questions', table: 'questions', conflict: 'id'},
+        {key: 'attempts', table: 'practice_attempts', conflict: 'id'}
       ];
-      for (const {key, table} of tables) {
+
+      for (const {key, table, conflict} of tables) {
         if (prevDb[key] !== nextDb[key]) {
           const prevIds = new Set(prevDb[key].map(r => r.id));
           const nextIds = new Set(nextDb[key].map(r => r.id));
           const deletedIds = [...prevIds].filter(id => !nextIds.has(id));
+
+          // 1. Hapus data yang dihapus di UI
           if (deletedIds.length > 0) {
-            await supabase.from(table).delete().in('id', deletedIds);
+            const {error: delErr} = await supabase.from(table).delete().in('id', deletedIds);
+            if (delErr) {
+              alert(`Gagal menghapus data di tabel ${table}:\n${delErr.message}`);
+              return;
+            }
           }
-          if (nextDb[key].length > 0) {
-            await supabase.from(table).upsert(nextDb[key]);
+
+          // 2. Simpan/Update data per 100 baris agar aman untuk ratusan siswa
+          const rows = nextDb[key];
+          const BATCH_SIZE = 100;
+          for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+            const chunk = rows.slice(i, i + BATCH_SIZE);
+            const {error: upErr} = await supabase
+              .from(table)
+              .upsert(chunk, {onConflict: conflict});
+
+            if (upErr) {
+              alert(`❌ Gagal menyimpan ke Supabase (tabel ${table}):\n${upErr.message}\n\nTips: Pastikan tidak ada NIS ganda atau kolom kosong di Excel.`);
+              console.error(`Supabase error (${table}):`, upErr);
+              return;
+            }
           }
         }
       }
+      console.log('✅ Semua perubahan berhasil tersimpan ke Supabase.');
     }
 
     const GRADIENTS = [
