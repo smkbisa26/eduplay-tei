@@ -464,7 +464,7 @@
     }
 
     // =========================================================================
-    // HALAMAN LOGIN (DESAIN 3D PASTEL CLAYMORPHISM + JAM WITA + INFO APLIKASI)
+    // HALAMAN LOGIN (PRESISI 1 LAYAR PENUH TANPA SCROLL — DESKTOP & HP)
     // =========================================================================
     function LoginView({db, onLoginStudent, onLoginTeacher, onLoginAdmin}) {
       const [mode, setMode] = useState('student');
@@ -504,7 +504,7 @@
       const submitStudent = (e) => {
         e.preventDefault();
         const found = db.students.find(s => String(s.nis).trim() === nis.trim() && String(s.pin).trim() === pin.trim());
-        if (!found) return setErr('NIS atau PIN tidak cocok! Periksa kembali data Anda.');
+        if (!found) return setErr('NIS atau PIN tidak cocok!');
         onLoginStudent(found);
       };
 
@@ -527,76 +527,76 @@
       };
 
       return (
-        <div className="min-h-screen login-pastel-bg flex flex-col items-center justify-center p-4 py-6 overflow-x-hidden">
-          <div className="w-full max-w-[400px] card-pop">
+        <div className="h-[100dvh] w-full overflow-hidden login-pastel-bg flex flex-col items-center justify-center px-4 py-2 select-none">
+          <div className="w-full max-w-[360px] sm:max-w-[390px] flex flex-col items-center card-pop">
 
-            {/* Badge Hari, Tanggal & Waktu WITA (kecil & rapi) */}
-            <div className="flex justify-center mb-2">
-              <span className="px-3.5 py-1 rounded-full bg-white/75 backdrop-blur-md text-[11px] font-bold text-[#5C4B99] shadow-sm border border-white/80">
+            {/* Badge Waktu Live WITA */}
+            <div className="mb-1.5 z-20">
+              <span className="inline-block px-3 py-1 rounded-full bg-white/80 backdrop-blur-md text-[10px] sm:text-[11px] font-bold text-[#5C4B99] shadow-sm border border-white">
                 🕒 {witaTime || 'Memuat waktu WITA...'}
               </span>
             </div>
 
-            {/* Foto Karakter 3D */}
+            {/* Foto Karakter 3D Utuh (Wajah + Tangan + Ikon 3D presisi di atas kartu) */}
             <div
-              className="w-full aspect-[100/54] relative z-0 -mb-6 overflow-hidden pointer-events-none select-none"
+              className="w-[270px] sm:w-[320px] h-[150px] sm:h-[178px] relative z-0 -mb-2.5 overflow-hidden pointer-events-none"
               style={{
-                WebkitMaskImage: 'radial-gradient(ellipse 88% 92% at 50% 62%, black 66%, transparent 100%)',
-                maskImage: 'radial-gradient(ellipse 88% 92% at 50% 62%, black 66%, transparent 100%)'
+                WebkitMaskImage: 'linear-gradient(to right, transparent 0%, black 12%, black 88%, transparent 100%)',
+                maskImage: 'linear-gradient(to right, transparent 0%, black 12%, black 88%, transparent 100%)'
               }}
             >
               <img
                 src="./login-hero.jpg"
                 alt="EduPlay Mascot"
-                className="w-full h-full object-cover object-top"
+                className="w-full h-auto block"
               />
             </div>
 
-            {/* Kartu Login Claymorphism */}
-            <div className="clay-card relative z-10 px-7 pt-7 pb-7">
-              <div className="text-center mb-5">
-                <h1 className="text-[28px] font-bold text-[#2B2552] tracking-tight leading-tight">
+            {/* Kartu Login Claymorphism Kompak */}
+            <div className="clay-card w-full relative z-10 px-6 py-4 sm:px-7 sm:py-5">
+              <div className="text-center mb-3.5">
+                <h1 className="text-[22px] sm:text-[26px] font-bold text-[#2B2552] tracking-tight leading-tight">
                   Welcome Back!
                 </h1>
-                <p className="text-sm text-[#7E779A] mt-1 font-medium">
+                <p className="text-[11px] sm:text-xs text-[#7E779A] mt-0.5 font-medium">
                   {roleTitle[mode]}
                 </p>
               </div>
 
               {err && (
-                <div className="mb-4 px-4 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 text-xs font-semibold text-center">
+                <div className="mb-2.5 px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-[11px] font-semibold text-center">
                   {err}
                 </div>
               )}
 
               {/* FORM SISWA */}
               {mode === 'student' && (
-                <form onSubmit={submitStudent} className="space-y-4">
-                  <div className="clay-input flex items-center px-5 py-3.5 gap-3">
-                    <span className="text-[#7E779A] text-lg">👤</span>
+                <form onSubmit={submitStudent} className="space-y-2.5">
+                  <div className="clay-input flex items-center px-4 py-2.5 gap-2.5">
+                    <span className="text-[#7E779A] text-sm">👤</span>
                     <input
                       value={nis}
                       onChange={e => setNis(e.target.value)}
                       placeholder="Masukkan NIS Siswa"
-                      className="w-full bg-transparent outline-none text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]"
+                      className="w-full bg-transparent outline-none text-xs sm:text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]"
                       required
                     />
                   </div>
-                  <div className="clay-input flex items-center px-5 py-3.5 gap-3">
-                    <span className="text-[#7E779A] text-lg">🔒</span>
+                  <div className="clay-input flex items-center px-4 py-2.5 gap-2.5">
+                    <span className="text-[#7E779A] text-sm">🔒</span>
                     <input
                       type={showPass ? 'text' : 'password'}
                       value={pin}
                       onChange={e => setPin(e.target.value)}
                       placeholder="PIN Belajar"
-                      className="w-full bg-transparent outline-none text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]"
+                      className="w-full bg-transparent outline-none text-xs sm:text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]"
                       required
                     />
-                    <button type="button" onClick={() => setShowPass(!showPass)} className="text-[#7E779A] text-sm">
+                    <button type="button" onClick={() => setShowPass(!showPass)} className="text-[#7E779A] text-xs">
                       {showPass ? '👁️' : '🙈'}
                     </button>
                   </div>
-                  <button className="clay-btn w-full py-3.5 text-white font-bold text-base tracking-wide mt-2">
+                  <button className="clay-btn w-full py-2.5 sm:py-3 text-white font-bold text-sm tracking-wide mt-1">
                     Login Siswa
                   </button>
                 </form>
@@ -604,22 +604,22 @@
 
               {/* FORM GURU */}
               {mode === 'teacher' && (
-                <form onSubmit={submitTeacher} className="space-y-4">
-                  <div className="clay-input flex items-center px-5 py-3.5 gap-3">
-                    <span className="text-[#7E779A] text-lg">🔒</span>
+                <form onSubmit={submitTeacher} className="space-y-2.5">
+                  <div className="clay-input flex items-center px-4 py-2.5 gap-2.5">
+                    <span className="text-[#7E779A] text-sm">🔒</span>
                     <input
                       type={showPass ? 'text' : 'password'}
                       value={teacherPass}
                       onChange={e => setTeacherPass(e.target.value)}
                       placeholder="Password Guru"
-                      className="w-full bg-transparent outline-none text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]"
+                      className="w-full bg-transparent outline-none text-xs sm:text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]"
                       required
                     />
-                    <button type="button" onClick={() => setShowPass(!showPass)} className="text-[#7E779A] text-sm">
+                    <button type="button" onClick={() => setShowPass(!showPass)} className="text-[#7E779A] text-xs">
                       {showPass ? '👁️' : '🙈'}
                     </button>
                   </div>
-                  <button className="clay-btn w-full py-3.5 text-white font-bold text-base tracking-wide mt-2">
+                  <button className="clay-btn w-full py-2.5 sm:py-3 text-white font-bold text-sm tracking-wide mt-1">
                     Login Guru
                   </button>
                 </form>
@@ -627,58 +627,57 @@
 
               {/* FORM ADMIN */}
               {mode === 'admin' && (
-                <form onSubmit={submitAdmin} className="space-y-4">
-                  <div className="clay-input flex items-center px-5 py-3.5 gap-3">
-                    <span className="text-[#7E779A] text-lg">🔑</span>
+                <form onSubmit={submitAdmin} className="space-y-2.5">
+                  <div className="clay-input flex items-center px-4 py-2.5 gap-2.5">
+                    <span className="text-[#7E779A] text-sm">🔑</span>
                     <input
                       type={showPass ? 'text' : 'password'}
                       value={adminPass}
                       onChange={e => setAdminPass(e.target.value)}
                       placeholder="Password Admin"
-                      className="w-full bg-transparent outline-none text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]"
+                      className="w-full bg-transparent outline-none text-xs sm:text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]"
                       required
                     />
-                    <button type="button" onClick={() => setShowPass(!showPass)} className="text-[#7E779A] text-sm">
+                    <button type="button" onClick={() => setShowPass(!showPass)} className="text-[#7E779A] text-xs">
                       {showPass ? '👁️' : '🙈'}
                     </button>
                   </div>
-                  <button className="clay-btn w-full py-3.5 text-white font-bold text-base tracking-wide mt-2">
+                  <button className="clay-btn w-full py-2.5 sm:py-3 text-white font-bold text-sm tracking-wide mt-1">
                     Login Admin
                   </button>
                 </form>
               )}
 
               {/* Pemilih Role Bulat */}
-              <div className="mt-6">
-                <div className="flex items-center gap-3 mb-4">
+              <div className="mt-3.5">
+                <div className="flex items-center gap-2.5 mb-2.5">
                   <div className="h-px flex-1 bg-purple-200/70"></div>
-                  <span className="text-xs font-medium text-[#8B84A8]">pilih akses login</span>
+                  <span className="text-[10px] sm:text-[11px] font-medium text-[#8B84A8]">pilih akses login</span>
                   <div className="h-px flex-1 bg-purple-200/70"></div>
                 </div>
 
-                <div className="flex items-center justify-center gap-5">
-                  <button type="button" onClick={() => {setMode('student'); setErr('');}} className="flex flex-col items-center gap-1.5">
-                    <span className={`w-12 h-12 rounded-full clay-circle flex items-center justify-center text-xl ${mode === 'student' ? 'ring-2 ring-[#A485FF] scale-110' : 'opacity-70 hover:opacity-100'}`}>👨‍🎓</span>
-                    <span className={`text-[11px] font-bold ${mode === 'student' ? 'text-[#6D56C1]' : 'text-[#8B84A8]'}`}>Siswa</span>
+                <div className="flex items-center justify-center gap-6">
+                  <button type="button" onClick={() => {setMode('student'); setErr('');}} className="flex flex-col items-center gap-1">
+                    <span className={`w-10 h-10 rounded-full clay-circle flex items-center justify-center text-lg ${mode === 'student' ? 'ring-2 ring-[#A485FF] scale-110' : 'opacity-70 hover:opacity-100'}`}>👨‍🎓</span>
+                    <span className={`text-[10px] font-bold ${mode === 'student' ? 'text-[#6D56C1]' : 'text-[#8B84A8]'}`}>Siswa</span>
                   </button>
 
-                  <button type="button" onClick={() => {setMode('teacher'); setErr('');}} className="flex flex-col items-center gap-1.5">
-                    <span className={`w-12 h-12 rounded-full clay-circle flex items-center justify-center text-xl ${mode === 'teacher' ? 'ring-2 ring-[#A485FF] scale-110' : 'opacity-70 hover:opacity-100'}`}>👩‍🏫</span>
-                    <span className={`text-[11px] font-bold ${mode === 'teacher' ? 'text-[#6D56C1]' : 'text-[#8B84A8]'}`}>Guru</span>
+                  <button type="button" onClick={() => {setMode('teacher'); setErr('');}} className="flex flex-col items-center gap-1">
+                    <span className={`w-10 h-10 rounded-full clay-circle flex items-center justify-center text-lg ${mode === 'teacher' ? 'ring-2 ring-[#A485FF] scale-110' : 'opacity-70 hover:opacity-100'}`}>👩‍🏫</span>
+                    <span className={`text-[10px] font-bold ${mode === 'teacher' ? 'text-[#6D56C1]' : 'text-[#8B84A8]'}`}>Guru</span>
                   </button>
 
-                  <button type="button" onClick={() => {setMode('admin'); setErr('');}} className="flex flex-col items-center gap-1.5">
-                    <span className={`w-12 h-12 rounded-full clay-circle flex items-center justify-center text-xl ${mode === 'admin' ? 'ring-2 ring-[#A485FF] scale-110' : 'opacity-70 hover:opacity-100'}`}>⚙️</span>
-                    <span className={`text-[11px] font-bold ${mode === 'admin' ? 'text-[#6D56C1]' : 'text-[#8B84A8]'}`}>Admin</span>
+                  <button type="button" onClick={() => {setMode('admin'); setErr('');}} className="flex flex-col items-center gap-1">
+                    <span className={`w-10 h-10 rounded-full clay-circle flex items-center justify-center text-lg ${mode === 'admin' ? 'ring-2 ring-[#A485FF] scale-110' : 'opacity-70 hover:opacity-100'}`}>⚙️</span>
+                    <span className={`text-[10px] font-bold ${mode === 'admin' ? 'text-[#6D56C1]' : 'text-[#8B84A8]'}`}>Admin</span>
                   </button>
                 </div>
               </div>
 
-              {/* Keterangan Singkat Info Aplikasi */}
-              <div className="mt-5 p-3 rounded-2xl bg-purple-50/80 border border-purple-100 text-center">
-                <p className="text-[11px] leading-relaxed text-[#6E678C]">
-                  <b className="text-[#543EA8]">EduPlay</b> adalah aplikasi latihan soal mandiri interaktif.
-                  Siswa dapat berlatih berulang kali sesuai kelasnya, melihat skor & kunci jawaban langsung, serta mengumpulkan medali prestasi.
+              {/* Info Singkat Aplikasi */}
+              <div className="mt-3 px-3 py-2 rounded-2xl bg-purple-50/80 border border-purple-100 text-center">
+                <p className="text-[10px] leading-snug text-[#6E678C]">
+                  <b className="text-[#543EA8]">EduPlay</b> — Latihan soal mandiri interaktif. Berlatih berulang kali, lihat skor & kunci langsung, serta raih medali prestasi.
                 </p>
               </div>
             </div>
