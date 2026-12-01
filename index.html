@@ -13,9 +13,9 @@
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+  <script defer src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
   <style>
     body {
       font-family: 'Plus Jakarta Sans', sans-serif;
@@ -150,21 +150,39 @@
     const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp4YWNpc2t5ZGVqdnF0ZmZ0eXBpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwMTU0NzEsImV4cCI6MjExMTU5MTQ3MX0.-oyyj4xGTduNCMdLrdltT74nJ_3NaAokVmNGCJ4wWzQ";
     const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+    // Load awal SUPER RINGAN (tanpa mengunduh gambar soal)
     async function loadAllFromSupabase() {
-      const [c, s, st, q, a] = await Promise.all([
+      const [c, s, st, a, qMeta] = await Promise.all([
         supabase.from('classes').select('*').order('name'),
         supabase.from('subjects').select('*').order('name'),
         supabase.from('students').select('*').order('full_name'),
-        supabase.from('questions').select('*').order('number'),
-        supabase.from('practice_attempts').select('*').order('created_at', {ascending: false})
+        supabase.from('practice_attempts').select('*').order('created_at', {ascending: false}),
+        supabase.from('questions').select('id, subject_id')
       ]);
+      const counts = (qMeta.data || []).reduce((acc, q) => {
+        acc[q.subject_id] = (acc[q.subject_id] || 0) + 1;
+        return acc;
+      }, {});
       return {
         classes: c.data || [],
         subjects: s.data || [],
         students: st.data || [],
-        questions: q.data || [],
+        questions: [],
+        questionCounts: counts,
         attempts: a.data || []
       };
+    }
+
+    // Muat soal + gambar HANYA untuk 1 mapel yang dipilih
+    async function loadQuestionsBySubject(subjectId) {
+      if (!subjectId) return [];
+      const {data, error} = await supabase
+        .from('questions')
+        .select('*')
+        .eq('subject_id', subjectId)
+        .order('number');
+      if (error) console.error('Gagal memuat soal:', error);
+      return data || [];
     }
 
     async function syncAllToSupabase(prevDb, nextDb) {
@@ -182,7 +200,6 @@
           const nextIds = new Set(nextDb[key].map(r => r.id));
           const deletedIds = [...prevIds].filter(id => !nextIds.has(id));
 
-          // 1. Hapus data yang dihapus di UI
           if (deletedIds.length > 0) {
             const {error: delErr} = await supabase.from(table).delete().in('id', deletedIds);
             if (delErr) {
@@ -191,7 +208,6 @@
             }
           }
 
-          // 2. Pastikan semua baris punya created_at agar tidak ditolak Supabase
           const nowIso = new Date().toISOString();
           const rows = nextDb[key].map(r => ({
             ...r,
@@ -367,6 +383,7 @@
       const [currentUser, setCurrentUser] = useState(null);
       const [activeTab, setActiveTab] = useState('home');
       const [activeQuizSubject, setActiveQuizSubject] = useState(null);
+      const [loadingQuiz, setLoadingQuiz] = useState(false);
 
       useEffect(() => {
         loadAllFromSupabase().then(data => setDb(data)).catch(err => {
@@ -375,6 +392,7 @@
         });
       }, []);
 
+      // Update state + sinkron ke Supabase (hanya saat ada perubahan data)
       const updateDb = (updater) => {
         setDb(prev => {
           const next = typeof updater === 'function' ? updater(prev) : updater;
@@ -383,7 +401,23 @@
         });
       };
 
-      if (!db) return <div className="min-h-screen flex items-center justify-center font-bold text-indigo-600">Memuat Aplikasi...</div>;
+      // Simpan hasil lazy-load soal ke memori lokal TANPA memicu sync ulang ke Supabase
+      const cacheLoadedQuestions = (subjectId, loadedQs) => {
+        setDb(prev => ({
+          ...prev,
+          questions: [...prev.questions.filter(q => q.subject_id !== subjectId), ...loadedQs],
+          questionCounts: {...prev.questionCounts, [subjectId]: loadedQs.length}
+        }));
+      };
+
+      if (!db) {
+        return (
+          <div className="min-h-screen login-pastel-bg flex flex-col items-center justify-center gap-3 font-bold text-[#5C4B99]">
+            <div className="text-4xl animate-bounce">🚀</div>
+            <div>Memuat EduPlay...</div>
+          </div>
+        );
+      }
 
       const handleLogout = () => {
         setRole(null);
@@ -439,13 +473,27 @@
 
           <main className="max-w-6xl mx-auto p-4 mt-2">
             {role === 'student' && (
-              <StudentDashboard db={db} student={currentUser} activeTab={activeTab} setActiveTab={setActiveTab} onStartQuiz={(s) => setActiveQuizSubject(s)} />
+              <StudentDashboard
+                db={db}
+                student={currentUser}
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+                loadingQuiz={loadingQuiz}
+                onStartQuiz={async (subj) => {
+                  setLoadingQuiz(true);
+                  const qs = await loadQuestionsBySubject(subj.id);
+                  cacheLoadedQuestions(subj.id, qs);
+                  setLoadingQuiz(false);
+                  if (qs.length === 0) return alert('Belum ada soal untuk mata pelajaran ini.');
+                  setActiveQuizSubject(subj);
+                }}
+              />
             )}
             {role === 'teacher' && (
-              <TeacherDashboard db={db} />
+              <TeacherDashboard db={db} setDb={updateDb} cacheLoadedQuestions={cacheLoadedQuestions} />
             )}
             {role === 'admin' && (
-              <AdminDashboard db={db} setDb={updateDb} activeTab={activeTab} setActiveTab={setActiveTab} />
+              <AdminDashboard db={db} setDb={updateDb} cacheLoadedQuestions={cacheLoadedQuestions} activeTab={activeTab} setActiveTab={setActiveTab} />
             )}
           </main>
 
@@ -476,7 +524,6 @@
       const [err, setErr] = useState('');
       const [witaTime, setWitaTime] = useState('');
 
-      // Jam & Tanggal Live WITA (Asia/Makassar)
       useEffect(() => {
         const updateClock = () => {
           const now = new Date();
@@ -522,7 +569,7 @@
 
       const roleTitle = {
         student: 'Login Siswa untuk mulai latihan',
-        teacher: 'Login Guru untuk pantau nilai & grafik',
+        teacher: 'Login Guru untuk pantau nilai & soal',
         admin: 'Login Admin untuk kelola soal & master'
       };
 
@@ -530,14 +577,12 @@
         <div className="h-[100dvh] w-full overflow-hidden login-pastel-bg flex flex-col items-center justify-center px-4 py-2 select-none">
           <div className="w-full max-w-[360px] sm:max-w-[390px] flex flex-col items-center card-pop">
 
-            {/* Badge Waktu Live WITA */}
             <div className="mb-1.5 z-20">
               <span className="inline-block px-3 py-1 rounded-full bg-white/80 backdrop-blur-md text-[10px] sm:text-[11px] font-bold text-[#5C4B99] shadow-sm border border-white">
                 🕒 {witaTime || 'Memuat waktu WITA...'}
               </span>
             </div>
 
-            {/* Foto Karakter 3D Utuh (Wajah + Tangan + Ikon 3D presisi di atas kartu) */}
             <div
               className="w-[270px] sm:w-[320px] h-[150px] sm:h-[178px] relative z-0 -mb-2.5 overflow-hidden pointer-events-none"
               style={{
@@ -545,14 +590,9 @@
                 maskImage: 'linear-gradient(to right, transparent 0%, black 12%, black 88%, transparent 100%)'
               }}
             >
-              <img
-                src="./login-hero.jpg"
-                alt="EduPlay Mascot"
-                className="w-full h-auto block"
-              />
+              <img src="./login-hero.jpg" alt="EduPlay Mascot" className="w-full h-auto block" />
             </div>
 
-            {/* Kartu Login Claymorphism Kompak */}
             <div className="clay-card w-full relative z-10 px-6 py-4 sm:px-7 sm:py-5">
               <div className="text-center mb-3.5">
                 <h1 className="text-[22px] sm:text-[26px] font-bold text-[#2B2552] tracking-tight leading-tight">
@@ -569,86 +609,47 @@
                 </div>
               )}
 
-              {/* FORM SISWA */}
               {mode === 'student' && (
                 <form onSubmit={submitStudent} className="space-y-2.5">
                   <div className="clay-input flex items-center px-4 py-2.5 gap-2.5">
                     <span className="text-[#7E779A] text-sm">👤</span>
-                    <input
-                      value={nis}
-                      onChange={e => setNis(e.target.value)}
-                      placeholder="Masukkan NIS Siswa"
-                      className="w-full bg-transparent outline-none text-xs sm:text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]"
-                      required
-                    />
+                    <input value={nis} onChange={e => setNis(e.target.value)} placeholder="Masukkan NIS Siswa"
+                      className="w-full bg-transparent outline-none text-xs sm:text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]" required />
                   </div>
                   <div className="clay-input flex items-center px-4 py-2.5 gap-2.5">
                     <span className="text-[#7E779A] text-sm">🔒</span>
-                    <input
-                      type={showPass ? 'text' : 'password'}
-                      value={pin}
-                      onChange={e => setPin(e.target.value)}
-                      placeholder="PIN Belajar"
-                      className="w-full bg-transparent outline-none text-xs sm:text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]"
-                      required
-                    />
-                    <button type="button" onClick={() => setShowPass(!showPass)} className="text-[#7E779A] text-xs">
-                      {showPass ? '👁️' : '🙈'}
-                    </button>
+                    <input type={showPass ? 'text' : 'password'} value={pin} onChange={e => setPin(e.target.value)} placeholder="PIN Belajar"
+                      className="w-full bg-transparent outline-none text-xs sm:text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]" required />
+                    <button type="button" onClick={() => setShowPass(!showPass)} className="text-[#7E779A] text-xs">{showPass ? '👁️' : '🙈'}</button>
                   </div>
-                  <button className="clay-btn w-full py-2.5 sm:py-3 text-white font-bold text-sm tracking-wide mt-1">
-                    Login Siswa
-                  </button>
+                  <button className="clay-btn w-full py-2.5 sm:py-3 text-white font-bold text-sm tracking-wide mt-1">Login Siswa</button>
                 </form>
               )}
 
-              {/* FORM GURU */}
               {mode === 'teacher' && (
                 <form onSubmit={submitTeacher} className="space-y-2.5">
                   <div className="clay-input flex items-center px-4 py-2.5 gap-2.5">
                     <span className="text-[#7E779A] text-sm">🔒</span>
-                    <input
-                      type={showPass ? 'text' : 'password'}
-                      value={teacherPass}
-                      onChange={e => setTeacherPass(e.target.value)}
-                      placeholder="Password Guru"
-                      className="w-full bg-transparent outline-none text-xs sm:text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]"
-                      required
-                    />
-                    <button type="button" onClick={() => setShowPass(!showPass)} className="text-[#7E779A] text-xs">
-                      {showPass ? '👁️' : '🙈'}
-                    </button>
+                    <input type={showPass ? 'text' : 'password'} value={teacherPass} onChange={e => setTeacherPass(e.target.value)} placeholder="Password Guru"
+                      className="w-full bg-transparent outline-none text-xs sm:text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]" required />
+                    <button type="button" onClick={() => setShowPass(!showPass)} className="text-[#7E779A] text-xs">{showPass ? '👁️' : '🙈'}</button>
                   </div>
-                  <button className="clay-btn w-full py-2.5 sm:py-3 text-white font-bold text-sm tracking-wide mt-1">
-                    Login Guru
-                  </button>
+                  <button className="clay-btn w-full py-2.5 sm:py-3 text-white font-bold text-sm tracking-wide mt-1">Login Guru</button>
                 </form>
               )}
 
-              {/* FORM ADMIN */}
               {mode === 'admin' && (
                 <form onSubmit={submitAdmin} className="space-y-2.5">
                   <div className="clay-input flex items-center px-4 py-2.5 gap-2.5">
                     <span className="text-[#7E779A] text-sm">🔑</span>
-                    <input
-                      type={showPass ? 'text' : 'password'}
-                      value={adminPass}
-                      onChange={e => setAdminPass(e.target.value)}
-                      placeholder="Password Admin"
-                      className="w-full bg-transparent outline-none text-xs sm:text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]"
-                      required
-                    />
-                    <button type="button" onClick={() => setShowPass(!showPass)} className="text-[#7E779A] text-xs">
-                      {showPass ? '👁️' : '🙈'}
-                    </button>
+                    <input type={showPass ? 'text' : 'password'} value={adminPass} onChange={e => setAdminPass(e.target.value)} placeholder="Password Admin"
+                      className="w-full bg-transparent outline-none text-xs sm:text-sm font-semibold text-[#2B2552] placeholder-[#A59EC0]" required />
+                    <button type="button" onClick={() => setShowPass(!showPass)} className="text-[#7E779A] text-xs">{showPass ? '👁️' : '🙈'}</button>
                   </div>
-                  <button className="clay-btn w-full py-2.5 sm:py-3 text-white font-bold text-sm tracking-wide mt-1">
-                    Login Admin
-                  </button>
+                  <button className="clay-btn w-full py-2.5 sm:py-3 text-white font-bold text-sm tracking-wide mt-1">Login Admin</button>
                 </form>
               )}
 
-              {/* Pemilih Role Bulat */}
               <div className="mt-3.5">
                 <div className="flex items-center gap-2.5 mb-2.5">
                   <div className="h-px flex-1 bg-purple-200/70"></div>
@@ -674,7 +675,6 @@
                 </div>
               </div>
 
-              {/* Info Singkat Aplikasi */}
               <div className="mt-3 px-3 py-2 rounded-2xl bg-purple-50/80 border border-purple-100 text-center">
                 <p className="text-[10px] leading-snug text-[#6E678C]">
                   <b className="text-[#543EA8]">EduPlay</b> — Latihan soal mandiri interaktif. Berlatih berulang kali, lihat skor & kunci langsung, serta raih medali prestasi.
@@ -687,9 +687,9 @@
     }
 
     // =========================================================================
-    // DASHBOARD SISWA (KELAS OTOMATIS DARI MASTER DATA)
+    // DASHBOARD SISWA (KELAS OTOMATIS + LAZY LOAD SOAL)
     // =========================================================================
-    function StudentDashboard({db, student, activeTab, setActiveTab, onStartQuiz}) {
+    function StudentDashboard({db, student, activeTab, setActiveTab, loadingQuiz, onStartQuiz}) {
       const myAttempts = db.attempts.filter(a => a.student_id === student.id);
       const studentClass = db.classes.find(c => c.id === student.class_id);
       const mySubjects = db.subjects.filter(s => s.class_id === student.class_id);
@@ -715,9 +715,15 @@
                 </div>
               </div>
 
+              {loadingQuiz && (
+                <div className="p-4 rounded-2xl bg-indigo-100 text-indigo-800 text-sm font-bold text-center animate-pulse">
+                  ⏳ Sedang menyiapkan soal & gambar latihan...
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {mySubjects.map(subj => {
-                  const qCount = db.questions.filter(q => q.subject_id === subj.id).length;
+                  const qCount = db.questionCounts?.[subj.id] ?? db.questions.filter(q => q.subject_id === subj.id).length;
                   const subjAttempts = myAttempts.filter(a => a.subject_id === subj.id);
                   const bestScore = subjAttempts.reduce((max, a) => Math.max(max, a.score), 0);
                   const medal = getMedal(bestScore);
@@ -736,7 +742,7 @@
                           <span>📝 {qCount} Soal • 🔄 {subjAttempts.length}x</span>
                           <span className="text-emerald-600">{medal.icon} Terbaik: {bestScore}</span>
                         </div>
-                        <button disabled={qCount === 0} onClick={() => onStartQuiz(subj)}
+                        <button disabled={qCount === 0 || loadingQuiz} onClick={() => onStartQuiz(subj)}
                           className={`w-full py-3 rounded-2xl font-bold text-sm btn-3d ${qCount > 0 ? 'bg-indigo-600 hover:bg-indigo-700 text-white' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`}>
                           {qCount > 0 ? 'Kerjakan Latihan ▶️' : 'Belum Ada Soal'}
                         </button>
@@ -774,12 +780,15 @@
     }
 
     // =========================================================================
-    // DASHBOARD GURU UNIVERSAL (MELIHAT SEMUA KELAS & MAPEL)
+    // DASHBOARD GURU UNIVERSAL (NILAI, GRAFIK, MEDALI + LIHAT & EDIT SOAL)
     // =========================================================================
-    function TeacherDashboard({db}) {
+    function TeacherDashboard({db, setDb, cacheLoadedQuestions}) {
+      const [teacherTab, setTeacherTab] = useState('nilai'); // 'nilai' | 'soal'
       const [selectedClassId, setSelectedClassId] = useState(db.classes[0]?.id || '');
       const classSubjects = db.subjects.filter(s => s.class_id === selectedClassId);
       const [selectedSubjId, setSelectedSubjId] = useState(classSubjects[0]?.id || '');
+      const [editingQ, setEditingQ] = useState(null);
+      const [loadingQs, setLoadingQs] = useState(false);
 
       useEffect(() => {
         if (!classSubjects.find(s => s.id === selectedSubjId)) {
@@ -787,10 +796,25 @@
         }
       }, [selectedClassId, db.subjects]);
 
+      // Lazy load soal saat Guru membuka tab "Lihat & Edit Soal"
+      useEffect(() => {
+        if (teacherTab === 'soal' && selectedSubjId) {
+          setLoadingQs(true);
+          loadQuestionsBySubject(selectedSubjId).then(qs => {
+            cacheLoadedQuestions(selectedSubjId, qs);
+            setLoadingQs(false);
+          });
+        }
+      }, [teacherTab, selectedSubjId]);
+
       const activeSubj = db.subjects.find(s => s.id === selectedSubjId);
       const activeClass = db.classes.find(c => c.id === selectedClassId);
       const classStudents = db.students.filter(st => st.class_id === selectedClassId);
       const subjAttempts = db.attempts.filter(a => a.subject_id === selectedSubjId);
+
+      const currentQuestions = db.questions
+        .filter(q => q.subject_id === selectedSubjId)
+        .sort((a, b) => a.number - b.number);
 
       const studentStats = useMemo(() => {
         return classStudents.map(st => {
@@ -836,6 +860,17 @@
             <p className="text-xs text-slate-500">Dicetak pada: {new Date().toLocaleString('id-ID')}</p>
           </div>
 
+          {/* Tab Navigasi Guru */}
+          <div className="no-print flex flex-wrap gap-2">
+            <button onClick={() => setTeacherTab('nilai')} className={`px-5 py-2.5 rounded-2xl font-bold text-sm btn-3d ${teacherTab === 'nilai' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600'}`}>
+              📊 Nilai, Grafik & Medali
+            </button>
+            <button onClick={() => setTeacherTab('soal')} className={`px-5 py-2.5 rounded-2xl font-bold text-sm btn-3d ${teacherTab === 'soal' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600'}`}>
+              📝 Lihat & Edit Soal ({db.questionCounts?.[selectedSubjId] ?? currentQuestions.length})
+            </button>
+          </div>
+
+          {/* Filter Kelas & Mapel */}
           <div className="no-print bg-white rounded-3xl shadow-lg p-5 grid md:grid-cols-3 gap-4 items-end">
             <div>
               <label className="text-xs font-bold text-slate-500 uppercase">Pilih Kelas</label>
@@ -849,107 +884,161 @@
                 {classSubjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
-            <div className="flex gap-2">
-              <button onClick={exportExcel} className="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold btn-3d">📗 Excel</button>
-              <button onClick={() => window.print()} className="flex-1 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold btn-3d">📄 PDF A4</button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 print-break-avoid">
-            <div className="bg-gradient-to-br from-emerald-500 to-teal-600 text-white p-5 rounded-3xl shadow-lg">
-              <div className="text-xs font-bold opacity-80">🏆 Nilai Tertinggi</div>
-              <div className="text-3xl font-extrabold mt-1">{highestStudent ? highestStudent.bestScore : '-'}</div>
-              <div className="text-xs mt-1 truncate">{highestStudent ? highestStudent.full_name : 'Belum ada data'}</div>
-            </div>
-            <div className="bg-gradient-to-br from-rose-500 to-pink-600 text-white p-5 rounded-3xl shadow-lg">
-              <div className="text-xs font-bold opacity-80">📉 Nilai Terendah</div>
-              <div className="text-3xl font-extrabold mt-1">{lowestStudent ? lowestStudent.bestScore : '-'}</div>
-              <div className="text-xs mt-1 truncate">{lowestStudent ? lowestStudent.full_name : 'Belum ada data'}</div>
-            </div>
-            <div className="bg-gradient-to-br from-amber-400 to-orange-500 text-white p-5 rounded-3xl shadow-lg">
-              <div className="text-xs font-bold opacity-80">🏅 Peraih Medali (≥75)</div>
-              <div className="text-3xl font-extrabold mt-1">{medalWinners.length} <span className="text-sm font-normal">Siswa</span></div>
-              <div className="text-xs mt-1">Dari {classStudents.length} siswa kelas</div>
-            </div>
-            <div className="bg-gradient-to-br from-indigo-500 to-purple-600 text-white p-5 rounded-3xl shadow-lg">
-              <div className="text-xs font-bold opacity-80">🔄 Total Pengerjaan</div>
-              <div className="text-3xl font-extrabold mt-1">{subjAttempts.length}x</div>
-              <div className="text-xs mt-1">Latihan berulang siswa</div>
-            </div>
-          </div>
-
-          <div className="grid lg:grid-cols-3 gap-5 print-break-avoid">
-            <div className="lg:col-span-2 bg-white rounded-3xl shadow-lg p-6">
-              <h3 className="font-bold text-indigo-950 mb-4">📊 Grafik Nilai Terbaik Siswa</h3>
-              <div className="space-y-3">
-                {studentStats.map(s => (
-                  <div key={s.id} className="space-y-1">
-                    <div className="flex justify-between text-xs font-bold">
-                      <span>{s.full_name} <span className="text-slate-400 font-normal">({s.attemptsCount}x latihan)</span></span>
-                      <span className="text-indigo-700">{s.bestScore}</span>
-                    </div>
-                    <div className="w-full h-4 bg-slate-100 rounded-full overflow-hidden">
-                      <div className={`h-full rounded-full transition-all duration-500 ${s.bestScore >= 90 ? 'bg-gradient-to-r from-amber-400 to-yellow-500' : s.bestScore >= 75 ? 'bg-gradient-to-r from-emerald-400 to-teal-500' : 'bg-gradient-to-r from-rose-400 to-pink-500'}`} style={{width: `${Math.max(s.bestScore, 2)}%`}} />
-                    </div>
-                  </div>
-                ))}
+            {teacherTab === 'nilai' && (
+              <div className="flex gap-2">
+                <button onClick={exportExcel} className="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold btn-3d">📗 Excel</button>
+                <button onClick={() => window.print()} className="flex-1 py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold btn-3d">📄 PDF A4</button>
               </div>
-            </div>
+            )}
+          </div>
 
-            <div className="bg-white rounded-3xl shadow-lg p-6">
-              <h3 className="font-bold text-indigo-950 mb-4">🏅 Siswa Peraih Medali</h3>
-              {medalWinners.length === 0 ? (
-                <p className="text-xs text-slate-400 text-center py-6">Belum ada peraih medali.</p>
-              ) : (
-                <div className="space-y-2.5">
-                  {medalWinners.map(w => (
-                    <div key={w.id} className={`p-3 rounded-2xl border flex items-center justify-between ${w.medal.color}`}>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xl">{w.medal.icon}</span>
-                        <div>
-                          <div className="text-xs font-extrabold">{w.full_name}</div>
-                          <div className="text-[11px] opacity-80">Medali {w.medal.label} • {w.attemptsCount}x coba</div>
+          {teacherTab === 'nilai' ? (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 print-break-avoid">
+                <div className="bg-gradient-to-br from-emerald-500 to-teal-600 text-white p-5 rounded-3xl shadow-lg">
+                  <div className="text-xs font-bold opacity-80">🏆 Nilai Tertinggi</div>
+                  <div className="text-3xl font-extrabold mt-1">{highestStudent ? highestStudent.bestScore : '-'}</div>
+                  <div className="text-xs mt-1 truncate">{highestStudent ? highestStudent.full_name : 'Belum ada data'}</div>
+                </div>
+                <div className="bg-gradient-to-br from-rose-500 to-pink-600 text-white p-5 rounded-3xl shadow-lg">
+                  <div className="text-xs font-bold opacity-80">📉 Nilai Terendah</div>
+                  <div className="text-3xl font-extrabold mt-1">{lowestStudent ? lowestStudent.bestScore : '-'}</div>
+                  <div className="text-xs mt-1 truncate">{lowestStudent ? lowestStudent.full_name : 'Belum ada data'}</div>
+                </div>
+                <div className="bg-gradient-to-br from-amber-400 to-orange-500 text-white p-5 rounded-3xl shadow-lg">
+                  <div className="text-xs font-bold opacity-80">🏅 Peraih Medali (≥75)</div>
+                  <div className="text-3xl font-extrabold mt-1">{medalWinners.length} <span className="text-sm font-normal">Siswa</span></div>
+                  <div className="text-xs mt-1">Dari {classStudents.length} siswa kelas</div>
+                </div>
+                <div className="bg-gradient-to-br from-indigo-500 to-purple-600 text-white p-5 rounded-3xl shadow-lg">
+                  <div className="text-xs font-bold opacity-80">🔄 Total Pengerjaan</div>
+                  <div className="text-3xl font-extrabold mt-1">{subjAttempts.length}x</div>
+                  <div className="text-xs mt-1">Latihan berulang siswa</div>
+                </div>
+              </div>
+
+              <div className="grid lg:grid-cols-3 gap-5 print-break-avoid">
+                <div className="lg:col-span-2 bg-white rounded-3xl shadow-lg p-6">
+                  <h3 className="font-bold text-indigo-950 mb-4">📊 Grafik Nilai Terbaik Siswa</h3>
+                  <div className="space-y-3">
+                    {studentStats.map(s => (
+                      <div key={s.id} className="space-y-1">
+                        <div className="flex justify-between text-xs font-bold">
+                          <span>{s.full_name} <span className="text-slate-400 font-normal">({s.attemptsCount}x latihan)</span></span>
+                          <span className="text-indigo-700">{s.bestScore}</span>
+                        </div>
+                        <div className="w-full h-4 bg-slate-100 rounded-full overflow-hidden">
+                          <div className={`h-full rounded-full transition-all duration-500 ${s.bestScore >= 90 ? 'bg-gradient-to-r from-amber-400 to-yellow-500' : s.bestScore >= 75 ? 'bg-gradient-to-r from-emerald-400 to-teal-500' : 'bg-gradient-to-r from-rose-400 to-pink-500'}`} style={{width: `${Math.max(s.bestScore, 2)}%`}} />
                         </div>
                       </div>
-                      <span className="font-extrabold text-sm">{w.bestScore}</span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-3xl shadow-lg p-6">
+                  <h3 className="font-bold text-indigo-950 mb-4">🏅 Siswa Peraih Medali</h3>
+                  {medalWinners.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-6">Belum ada peraih medali.</p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {medalWinners.map(w => (
+                        <div key={w.id} className={`p-3 rounded-2xl border flex items-center justify-between ${w.medal.color}`}>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xl">{w.medal.icon}</span>
+                            <div>
+                              <div className="text-xs font-extrabold">{w.full_name}</div>
+                              <div className="text-[11px] opacity-80">Medali {w.medal.label} • {w.attemptsCount}x coba</div>
+                            </div>
+                          </div>
+                          <span className="font-extrabold text-sm">{w.bestScore}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="bg-white rounded-3xl shadow-lg p-6 overflow-x-auto">
+                <h3 className="font-bold text-indigo-950 mb-4">📋 Rekap Detail Nilai & Frekuensi Latihan Siswa</h3>
+                <table className="w-full text-sm text-left border-collapse">
+                  <thead>
+                    <tr className="bg-indigo-50 text-indigo-950 text-xs uppercase">
+                      <th className="p-3 rounded-l-xl">NIS</th>
+                      <th className="p-3">Nama Siswa</th>
+                      <th className="p-3 text-center">Jumlah Mengerjakan</th>
+                      <th className="p-3 text-center">Terendah</th>
+                      <th className="p-3 text-center">Rata-rata</th>
+                      <th className="p-3 text-center">Tertinggi</th>
+                      <th className="p-3 rounded-r-xl text-center">Medali</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {studentStats.map(s => (
+                      <tr key={s.id} className="border-b border-slate-100">
+                        <td className="p-3 font-mono text-xs">{s.nis}</td>
+                        <td className="p-3 font-bold">{s.full_name}</td>
+                        <td className="p-3 text-center font-bold text-indigo-600">{s.attemptsCount} kali</td>
+                        <td className="p-3 text-center">{s.attemptsCount ? s.lowestScore : '-'}</td>
+                        <td className="p-3 text-center">{s.attemptsCount ? s.avgScore : '-'}</td>
+                        <td className="p-3 text-center font-extrabold text-emerald-600">{s.attemptsCount ? s.bestScore : '-'}</td>
+                        <td className="p-3 text-center">
+                          <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${s.medal.color}`}>{s.medal.icon} {s.medal.label}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+            <div className="bg-white rounded-3xl shadow-lg p-6 space-y-4">
+              <h3 className="text-lg font-bold text-indigo-950">📝 Daftar Soal: {activeSubj?.name} ({activeClass?.name})</h3>
+              {loadingQs ? (
+                <p className="text-sm font-bold text-indigo-600 text-center py-8 animate-pulse">⏳ Memuat soal & gambar dari Supabase...</p>
+              ) : currentQuestions.length === 0 ? (
+                <p className="text-sm text-slate-400 text-center py-8">Belum ada soal yang diupload untuk mapel ini.</p>
+              ) : (
+                <div className="space-y-3">
+                  {currentQuestions.map(q => (
+                    <div key={q.id} className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row justify-between gap-4">
+                      <div className="flex-1">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold">No. {q.number}</span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-700 text-xs font-bold">{q.type}</span>
+                        </div>
+                        <div className="question-html text-sm" dangerouslySetInnerHTML={{__html: q.question_html}} />
+                        {q.options?.length > 0 && (
+                          <ul className="mt-2 space-y-1 text-xs text-slate-600">
+                            {q.options.map(o => (
+                              <li key={o.label}><b>{o.label}.</b> {o.left ? `${o.left} ⇒ ${o.right}` : o.text}</li>
+                            ))}
+                          </ul>
+                        )}
+                        <div className="text-xs text-emerald-700 font-bold mt-2">
+                          Kunci: {typeof q.answer_key === 'object' ? JSON.stringify(q.answer_key) : q.answer_key}
+                        </div>
+                      </div>
+                      <div className="shrink-0">
+                        <button onClick={() => setEditingQ(q)} className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-indigo-950 text-xs font-bold btn-3d">
+                          ✏️ Edit Soal
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
+              {editingQ && (
+                <EditQuestionModal
+                  question={editingQ}
+                  onClose={() => setEditingQ(null)}
+                  onSave={(updated) => {
+                    setDb(p => ({...p, questions: p.questions.map(q => q.id === updated.id ? updated : q)}));
+                    setEditingQ(null);
+                  }}
+                />
+              )}
             </div>
-          </div>
-
-          <div className="bg-white rounded-3xl shadow-lg p-6 overflow-x-auto">
-            <h3 className="font-bold text-indigo-950 mb-4">📋 Rekap Detail Nilai & Frekuensi Latihan Siswa</h3>
-            <table className="w-full text-sm text-left border-collapse">
-              <thead>
-                <tr className="bg-indigo-50 text-indigo-950 text-xs uppercase">
-                  <th className="p-3 rounded-l-xl">NIS</th>
-                  <th className="p-3">Nama Siswa</th>
-                  <th className="p-3 text-center">Jumlah Mengerjakan</th>
-                  <th className="p-3 text-center">Terendah</th>
-                  <th className="p-3 text-center">Rata-rata</th>
-                  <th className="p-3 text-center">Tertinggi</th>
-                  <th className="p-3 rounded-r-xl text-center">Medali</th>
-                </tr>
-              </thead>
-              <tbody>
-                {studentStats.map(s => (
-                  <tr key={s.id} className="border-b border-slate-100">
-                    <td className="p-3 font-mono text-xs">{s.nis}</td>
-                    <td className="p-3 font-bold">{s.full_name}</td>
-                    <td className="p-3 text-center font-bold text-indigo-600">{s.attemptsCount} kali</td>
-                    <td className="p-3 text-center">{s.attemptsCount ? s.lowestScore : '-'}</td>
-                    <td className="p-3 text-center">{s.attemptsCount ? s.avgScore : '-'}</td>
-                    <td className="p-3 text-center font-extrabold text-emerald-600">{s.attemptsCount ? s.bestScore : '-'}</td>
-                    <td className="p-3 text-center">
-                      <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${s.medal.color}`}>{s.medal.icon} {s.medal.label}</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          )}
         </div>
       );
     }
@@ -957,13 +1046,13 @@
     // =========================================================================
     // DASHBOARD ADMIN (IMPOR WORD + EDIT/HAPUS SEMUA DATA + IMPOR EXCEL)
     // =========================================================================
-    function AdminDashboard({db, setDb, activeTab, setActiveTab}) {
+    function AdminDashboard({db, setDb, cacheLoadedQuestions, activeTab, setActiveTab}) {
       const [targetSubject, setTargetSubject] = useState(db.subjects[0]?.id || '');
       const [previewQs, setPreviewQs] = useState([]);
       const [editingQ, setEditingQ] = useState(null);
       const [loadingDocx, setLoadingDocx] = useState(false);
+      const [loadingQs, setLoadingQs] = useState(false);
 
-      // State Form & Edit Master Data
       const [newClass, setNewClass] = useState('');
       const [editClassId, setEditClassId] = useState(null);
 
@@ -972,6 +1061,17 @@
 
       const [newStudent, setNewStudent] = useState({nis: '', full_name: '', class_id: db.classes[0]?.id || '', pin: '1234'});
       const [editStudentId, setEditStudentId] = useState(null);
+
+      // Lazy load soal saat Admin membuka Bank Soal / ganti mapel
+      useEffect(() => {
+        if (activeTab === 'bank' && targetSubject) {
+          setLoadingQs(true);
+          loadQuestionsBySubject(targetSubject).then(qs => {
+            cacheLoadedQuestions(targetSubject, qs);
+            setLoadingQs(false);
+          });
+        }
+      }, [activeTab, targetSubject]);
 
       // --- HANDLER MASTER KELAS ---
       const saveClass = () => {
@@ -1069,7 +1169,7 @@
         setEditStudentId(null);
       };
 
-      // Download Template Excel Master Data (3 Sheet: Kelas, Mapel, Siswa)
+      // Download Template Excel Master Data
       const downloadMasterTemplate = () => {
         const wb = window.XLSX.utils.book_new();
         const wsKelas = window.XLSX.utils.json_to_sheet([
@@ -1210,7 +1310,8 @@
         const mapped = previewQs.map((q, i) => ({...q, id: `q_${Date.now()}_${i}`, subject_id: targetSubject}));
         setDb(prev => ({
           ...prev,
-          questions: [...prev.questions.filter(q => q.subject_id !== targetSubject), ...mapped]
+          questions: [...prev.questions.filter(q => q.subject_id !== targetSubject), ...mapped],
+          questionCounts: {...prev.questionCounts, [targetSubject]: mapped.length}
         }));
         alert(`Sukses! ${mapped.length} soal beserta gambarnya berhasil disimpan ke Bank Soal.`);
         setPreviewQs([]);
@@ -1219,7 +1320,11 @@
       const deleteAllQuestionsForSubject = () => {
         if (currentQuestions.length === 0) return;
         if (!confirm(`Hapus SEMUA (${currentQuestions.length}) soal pada mata pelajaran ini?`)) return;
-        setDb(p => ({...p, questions: p.questions.filter(q => q.subject_id !== targetSubject)}));
+        setDb(p => ({
+          ...p,
+          questions: p.questions.filter(q => q.subject_id !== targetSubject),
+          questionCounts: {...p.questionCounts, [targetSubject]: 0}
+        }));
       };
 
       return (
@@ -1281,7 +1386,9 @@
                     </button>
                   )}
                 </div>
-                {currentQuestions.length === 0 ? (
+                {loadingQs ? (
+                  <p className="text-sm font-bold text-indigo-600 text-center py-8 animate-pulse">⏳ Memuat soal & gambar...</p>
+                ) : currentQuestions.length === 0 ? (
                   <p className="text-sm text-slate-400 text-center py-8">Belum ada soal untuk mapel ini.</p>
                 ) : (
                   <div className="space-y-3">
@@ -1297,7 +1404,18 @@
                         </div>
                         <div className="flex sm:flex-col gap-2 shrink-0">
                           <button onClick={() => setEditingQ(q)} className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-500 text-indigo-950 text-xs font-bold btn-3d">✏️ Edit</button>
-                          <button onClick={() => {if (confirm('Hapus soal ini?')) setDb(p => ({...p, questions: p.questions.filter(x => x.id !== q.id)}));}} className="px-4 py-2 rounded-xl bg-rose-100 text-rose-700 text-xs font-bold">🗑️ Hapus</button>
+                          <button onClick={() => {
+                            if (confirm('Hapus soal ini?')) {
+                              setDb(p => {
+                                const nextQs = p.questions.filter(x => x.id !== q.id);
+                                return {
+                                  ...p,
+                                  questions: nextQs,
+                                  questionCounts: {...p.questionCounts, [targetSubject]: nextQs.filter(x => x.subject_id === targetSubject).length}
+                                };
+                              });
+                            }
+                          }} className="px-4 py-2 rounded-xl bg-rose-100 text-rose-700 text-xs font-bold">🗑️ Hapus</button>
                         </div>
                       </div>
                     ))}
@@ -1309,7 +1427,6 @@
 
           {activeTab === 'master' && (
             <div className="space-y-5">
-              {/* Banner Impor & Download Template Excel */}
               <div className="bg-white rounded-3xl shadow-lg p-5 border-2 border-emerald-100 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-base font-bold text-indigo-950">📗 Impor Massal Data Master dari Excel (.xlsx)</h3>
@@ -1329,14 +1446,11 @@
               </div>
 
               <div className="grid md:grid-cols-3 gap-5">
-                {/* MASTER KELAS */}
                 <div className="bg-white rounded-3xl shadow-lg p-5 space-y-3">
                   <h3 className="font-bold text-indigo-950">🏫 Master Kelas ({db.classes.length})</h3>
                   <div className="flex gap-1.5">
                     <input value={newClass} onChange={e => setNewClass(e.target.value)} placeholder="cth: XII TEI" className="flex-1 px-3 py-2 rounded-xl border text-xs" />
-                    <button onClick={saveClass} className="px-3 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs">
-                      {editClassId ? '💾' : '+'}
-                    </button>
+                    <button onClick={saveClass} className="px-3 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs">{editClassId ? '💾' : '+'}</button>
                     {editClassId && (
                       <button onClick={() => {setEditClassId(null); setNewClass('');}} className="px-2.5 py-2 rounded-xl bg-slate-200 text-slate-600 font-bold text-xs">✕</button>
                     )}
@@ -1354,7 +1468,6 @@
                   </ul>
                 </div>
 
-                {/* MASTER MAPEL */}
                 <div className="bg-white rounded-3xl shadow-lg p-5 space-y-3">
                   <h3 className="font-bold text-indigo-950">📚 Master Mapel ({db.subjects.length})</h3>
                   <div className="space-y-2">
@@ -1363,9 +1476,7 @@
                       {db.classes.map(c => <option key={c.id} value={c.id}>Kelas {c.name}</option>)}
                     </select>
                     <div className="flex gap-2">
-                      <button onClick={saveSubject} className="flex-1 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs">
-                        {editSubjId ? 'Simpan Perubahan 💾' : 'Tambah Mapel'}
-                      </button>
+                      <button onClick={saveSubject} className="flex-1 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs">{editSubjId ? 'Simpan Perubahan 💾' : 'Tambah Mapel'}</button>
                       {editSubjId && (
                         <button onClick={() => {setEditSubjId(null); setNewSubj({name: '', class_id: db.classes[0]?.id || ''});}} className="px-3 py-2 rounded-xl bg-slate-200 text-slate-600 font-bold text-xs">Batal</button>
                       )}
@@ -1390,7 +1501,6 @@
                   </ul>
                 </div>
 
-                {/* MASTER SISWA */}
                 <div className="bg-white rounded-3xl shadow-lg p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-bold text-indigo-950">👨‍🎓 Master Siswa ({db.students.length})</h3>
@@ -1410,9 +1520,7 @@
                       {db.classes.map(c => <option key={c.id} value={c.id}>Kelas {c.name}</option>)}
                     </select>
                     <div className="flex gap-2">
-                      <button onClick={saveStudent} className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs">
-                        {editStudentId ? 'Simpan Perubahan 💾' : 'Tambah Siswa'}
-                      </button>
+                      <button onClick={saveStudent} className="flex-1 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs">{editStudentId ? 'Simpan Perubahan 💾' : 'Tambah Siswa'}</button>
                       {editStudentId && (
                         <button onClick={() => {setEditStudentId(null); setNewStudent({nis: '', full_name: '', class_id: db.classes[0]?.id || '', pin: '1234'});}} className="px-3 py-2 rounded-xl bg-slate-200 text-slate-600 font-bold text-xs">Batal</button>
                       )}
@@ -1526,7 +1634,7 @@
     }
 
     // =========================================================================
-    // RUNNER KUIS INTERAKTIF
+    // RUNNER KUIS INTERAKTIF + PEMBAHASAN LENGKAP DENGAN OPSI JAWABAN
     // =========================================================================
     function QuizRunner({subject, questions, student, onFinish, onExit}) {
       const [idx, setIdx] = useState(0);
@@ -1581,18 +1689,87 @@
                 <button onClick={onExit} className="px-6 py-3 rounded-2xl bg-indigo-100 text-indigo-800 font-bold btn-3d">📚 Kembali ke Mapel</button>
               </div>
             </div>
+
             <div className="bg-white rounded-3xl shadow-lg p-6 space-y-4">
               <h3 className="text-lg font-bold text-indigo-950">📖 Review Jawaban & Kunci Belajar</h3>
               {questions.map((item, i) => {
-                const isCorrect = evaluateQuestion(item, answers[item.id]);
+                const userAns = answers[item.id];
+                const isCorrect = evaluateQuestion(item, userAns);
                 return (
-                  <div key={item.id} className={`p-4 rounded-2xl border-2 ${isCorrect ? 'bg-emerald-50/50 border-emerald-200' : 'bg-rose-50/50 border-rose-200'}`}>
+                  <div key={item.id} className={`p-4 rounded-2xl border-2 ${isCorrect ? 'bg-emerald-50/40 border-emerald-200' : 'bg-rose-50/40 border-rose-200'}`}>
                     <div className="flex justify-between mb-2">
-                      <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-white">Soal #{i + 1} • {item.type}</span>
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-white shadow-sm">Soal #{i + 1} • {item.type.replace('_', ' ')}</span>
                       <span className={`text-xs font-extrabold ${isCorrect ? 'text-emerald-600' : 'text-rose-600'}`}>{isCorrect ? '✅ BENAR' : '❌ SALAH'}</span>
                     </div>
-                    <div className="text-sm question-html" dangerouslySetInnerHTML={{__html: item.question_html}} />
-                    <div className="mt-2 text-xs bg-white p-3 rounded-xl border"><b>Kunci:</b> {typeof item.answer_key === 'object' ? JSON.stringify(item.answer_key) : item.answer_key}</div>
+
+                    <div className="text-sm question-html mb-3" dangerouslySetInnerHTML={{__html: item.question_html}} />
+
+                    {(item.type === 'PG' || item.type === 'PGK') && (
+                      <div className="space-y-1.5 mb-2">
+                        {item.options.map(opt => {
+                          const isKey = item.type === 'PG'
+                            ? String(item.answer_key).toUpperCase() === opt.label
+                            : (item.answer_key || []).includes(opt.label);
+                          const isPicked = item.type === 'PG'
+                            ? userAns === opt.label
+                            : (userAns || []).includes(opt.label);
+
+                          let style = 'bg-white border-slate-200 text-slate-600';
+                          if (isKey) style = 'bg-emerald-100 border-emerald-400 text-emerald-900 font-bold';
+                          else if (isPicked && !isKey) style = 'bg-rose-100 border-rose-400 text-rose-900 font-bold';
+
+                          return (
+                            <div key={opt.label} className={`px-3 py-2 rounded-xl border text-xs flex justify-between items-center ${style}`}>
+                              <span><b>{opt.label}.</b> {opt.text}</span>
+                              <span className="text-[11px] shrink-0 ml-2">
+                                {isKey && '✅ Kunci'} {isPicked && !isKey && '❌ Jawabanmu'} {isPicked && isKey && '(Jawabanmu)'}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {item.type === 'BENAR_SALAH' && (
+                      <div className="space-y-1.5 mb-2">
+                        {item.options.map(opt => {
+                          const picked = (userAns || {})[opt.label] || 'Kosong';
+                          const keyVal = (item.answer_key || {})[opt.label];
+                          const ok = String(picked).toLowerCase() === String(keyVal).toLowerCase();
+                          return (
+                            <div key={opt.label} className={`px-3 py-2 rounded-xl border text-xs flex flex-wrap justify-between gap-2 ${ok ? 'bg-emerald-50 border-emerald-300' : 'bg-rose-50 border-rose-300'}`}>
+                              <span><b>{opt.label}.</b> {opt.text}</span>
+                              <span className="font-bold">
+                                Jawabanmu: <span className={ok ? 'text-emerald-700' : 'text-rose-700'}>{picked}</span> | Kunci: <span className="text-emerald-700">{keyVal}</span>
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {item.type === 'MENJODOHKAN' && (
+                      <div className="space-y-1.5 mb-2">
+                        {item.options.map(opt => {
+                          const picked = (userAns || {})[opt.left] || 'Kosong';
+                          const keyVal = (item.answer_key || {})[opt.left];
+                          const ok = String(picked).trim().toLowerCase() === String(keyVal).trim().toLowerCase();
+                          return (
+                            <div key={opt.label} className={`px-3 py-2 rounded-xl border text-xs flex flex-wrap justify-between gap-2 ${ok ? 'bg-emerald-50 border-emerald-300' : 'bg-rose-50 border-rose-300'}`}>
+                              <span className="font-bold">{opt.left}</span>
+                              <span>Jawabanmu: <b>{picked}</b> | Kunci: <b className="text-emerald-700">{keyVal}</b></span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {item.type === 'ISIAN_SINGKAT' && (
+                      <div className="p-3 rounded-xl bg-white border text-xs flex flex-wrap justify-between gap-2">
+                        <span>Jawabanmu: <b className={isCorrect ? 'text-emerald-600' : 'text-rose-600'}>{userAns || '(Tidak dijawab)'}</b></span>
+                        <span>Kunci Benar: <b className="text-emerald-700">{item.answer_key}</b></span>
+                      </div>
+                    )}
                   </div>
                 );
               })}
